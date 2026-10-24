@@ -8,6 +8,7 @@ const { revisarInventario, aplicarInventario, filasParaFormulario } = require('.
 const { detectarInvertidos, repararInvertidos, repararCostos } = require('../lib/reparar');
 const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados } = require('../lib/traslados');
 const { resumenCajas } = require('../lib/cajas');
+const { sugerirRepetidos, unificarProductos } = require('../lib/unificar');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
 const router = express.Router();
@@ -165,7 +166,7 @@ router.get('/reporte', async (req, res) => {
   const primerDia = `${mes}-01`;
   const params = ids.length ? [primerDia, ids] : [primerDia];
 
-  const [porAlmacen, porDia, gastos, unidades, unidadesAlmacen] = await Promise.all([
+  const [porAlmacen, porDia, gastos, unidades, unidadesAlmacen, defectos] = await Promise.all([
     pool.query(
       `SELECT almacen_id, COALESCE(SUM(total),0) AS venta, COALESCE(SUM(costo_total),0) AS costo,
               COALESCE(SUM(margen),0) AS margen, COUNT(*) AS facturas
@@ -175,7 +176,10 @@ router.get('/reporte', async (req, res) => {
     ),
     pool.query(
       `SELECT fecha, COALESCE(SUM(total),0) AS venta, COALESCE(SUM(costo_total),0) AS costo,
-              COALESCE(SUM(margen),0) AS margen
+              COALESCE(SUM(margen),0) AS margen,
+              -- Unidades del día (antes esta columna no se calculaba y salía siempre en cero).
+              COALESCE(SUM((SELECT SUM(i.cantidad) FROM documento_items i WHERE i.documento_id = documentos.id)),0)
+                AS unidades
        FROM documentos WHERE fecha >= $1::date AND fecha < ($1::date + INTERVAL '1 month') AND tipo = 'factura' AND anulada = false ${cond}
        GROUP BY fecha ORDER BY fecha`,
       params
@@ -201,7 +205,40 @@ router.get('/reporte', async (req, res) => {
        GROUP BY d.almacen_id`,
       params
     ),
+    // Unidades vendidas con defecto: qué, por qué, a cuánto y cuánto se dejó de ganar.
+    pool.query(
+      `SELECT d.id AS documento_id, d.numero, d.fecha, a.nombre AS almacen, u.nombre AS vendedor,
+              i.descripcion, i.defecto, i.cantidad, i.precio_unit, i.precio_lista, i.costo_unit
+         FROM documento_items i
+         JOIN documentos d ON d.id = i.documento_id
+         JOIN almacenes a ON a.id = d.almacen_id
+         LEFT JOIN usuarios u ON u.id = d.registrado_por
+        WHERE i.defecto IS NOT NULL AND d.tipo = 'factura' AND d.anulada = false
+          AND d.fecha >= $1::date AND d.fecha < ($1::date + INTERVAL '1 month')
+          ${ids.length ? 'AND d.almacen_id = ANY($2::int[])' : ''}
+        ORDER BY d.fecha DESC, d.numero DESC`,
+      params
+    ),
   ]);
+
+  const ventasDefecto = defectos.rows.map((r) => {
+    const cantidad = Number(r.cantidad);
+    const precio = Number(r.precio_unit);
+    const lista = r.precio_lista === null ? null : Number(r.precio_lista);
+    const costo = Number(r.costo_unit);
+    return {
+      ...r,
+      cantidad,
+      precio,
+      lista,
+      costo,
+      total: cantidad * precio,
+      // Lo que se rebajó frente al precio del catálogo.
+      rebaja: lista === null ? 0 : Math.max(0, lista - precio) * cantidad,
+      // Lo que se perdió frente al costo (si se vendió por debajo de lo que costó).
+      perdida: Math.max(0, costo - precio) * cantidad,
+    };
+  });
 
   const vMap = Object.fromEntries(porAlmacen.rows.map((r) => [r.almacen_id, r]));
   const gMap = Object.fromEntries(gastos.rows.map((r) => [r.almacen_id, r.total]));
@@ -227,6 +264,16 @@ router.get('/reporte', async (req, res) => {
     porDia: porDia.rows,
     totalGeneral: sumar(filasAlmacen),
     unidadesMaterial: unidades.rows.map((u) => ({ material: u.material, cantidad: Number(u.cantidad) })),
+    ventasDefecto,
+    totalDefecto: ventasDefecto.reduce(
+      (acc, v) => ({
+        unidades: acc.unidades + v.cantidad,
+        total: acc.total + v.total,
+        rebaja: acc.rebaja + v.rebaja,
+        perdida: acc.perdida + v.perdida,
+      }),
+      { unidades: 0, total: 0, rebaja: 0, perdida: 0 }
+    ),
     activo: 'reporte',
   });
 });
@@ -361,6 +408,80 @@ router.post('/costos', async (req, res) => {
       ' actualizar la ganancia de esas facturas.'
   );
   res.redirect('/jefa/costos?' + vuelta.toString());
+});
+
+// ======================= PRODUCTOS REPETIDOS =======================
+// Para juntar los productos que se crearon aparte solo para vender una unidad con defecto.
+// Desde ahora eso se hace en la caja con «defecto» sobre el producto normal; esto limpia lo
+// que ya quedó repetido. Siempre se revisa antes de aplicar.
+
+function datosUnificar(req) {
+  const repetidos = [].concat(req.body.repetidos || []).map(Number).filter(Boolean);
+  return {
+    almacenId: Number(req.body.almacen_id) || null,
+    realId: Number(req.body.real) || null,
+    repetidoIds: repetidos,
+    // Las casillas que no se marcan no llegan en el formulario.
+    recalcularCosto: req.body.recalcular_costo === '1',
+    marcarDefecto: req.body.marcar_defecto === '1',
+    descontarInventario: req.body.descontar === '1',
+  };
+}
+
+async function pantallaRepetidos(req, res, extra = {}) {
+  const almacenes = (await pool.query(SQL_ALMACENES)).rows.filter((a) => a.activo);
+  const elegido = Number(req.query.almacen || req.body.almacen_id) || (almacenes[0] && almacenes[0].id) || null;
+  const almacen = almacenes.find((a) => a.id === elegido) || null;
+  const datos = almacen ? await sugerirRepetidos(pool, almacen.id) : { productos: [], sugerencias: [] };
+  const { rows: historial } = almacen
+    ? await pool.query(
+        `SELECT u.*, p.nombre AS producto_nombre, us.nombre AS quien
+           FROM unificaciones u
+           LEFT JOIN productos p ON p.id = u.producto_id
+           LEFT JOIN usuarios us ON us.id = u.registrado_por
+          WHERE u.almacen_id = $1 ORDER BY u.id DESC LIMIT 30`,
+        [almacen.id]
+      )
+    : { rows: [] };
+
+  res.render('jefa/repetidos', {
+    almacenes,
+    almacen,
+    productos: datos.productos,
+    sugerencias: datos.sugerencias,
+    historial,
+    previo: null,
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+    activo: 'reparar',
+    ...extra,
+  });
+}
+
+router.get('/repetidos', soloAdmin, (req, res) => pantallaRepetidos(req, res));
+
+router.post('/repetidos/revisar', soloAdmin, async (req, res) => {
+  const datos = datosUnificar(req);
+  try {
+    const previo = await unificarProductos(pool, { ...datos, usuarioId: req.session.usuario.id, aplicar: false });
+    await pantallaRepetidos(req, res, { previo, pedido: datos });
+  } catch (err) {
+    res.redirect(`/jefa/repetidos?almacen=${datos.almacenId || ''}&error=` + encodeURIComponent(err.message));
+  }
+});
+
+router.post('/repetidos/aplicar', soloAdmin, async (req, res) => {
+  const datos = datosUnificar(req);
+  try {
+    const r = await unificarProductos(pool, { ...datos, usuarioId: req.session.usuario.id, aplicar: true });
+    const nombres = r.repetidos.map((x) => `«${x.nombre}»`).join(', ');
+    res.redirect(
+      `/jefa/repetidos?almacen=${datos.almacenId}&ok=` +
+        encodeURIComponent(`Listo: ${nombres} quedó junto con «${r.real.nombre}». ${r.facturas} factura(s) actualizada(s).`)
+    );
+  } catch (err) {
+    res.redirect(`/jefa/repetidos?almacen=${datos.almacenId || ''}&error=` + encodeURIComponent(err.message));
+  }
 });
 
 // ======================= REPARAR (precios invertidos y ganancia vieja) =======================

@@ -4,6 +4,12 @@
   <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
   <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
 
+  <div class="aviso-caja" style="margin-top:0">
+    <b>¿Hay productos repetidos?</b> Los que se crearon aparte para vender una unidad con defecto
+    («TUBO 1/2 DEFECTO»…) se juntan con el producto de verdad en
+    <a href="/jefa/repetidos">Productos repetidos</a>.
+  </div>
+
   <% if (previo) { %>
     <%
       const dif = previo.despues.margen - previo.antes.margen;

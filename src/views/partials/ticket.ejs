@@ -30,7 +30,7 @@
     <tbody>
       <% items.forEach(i => { %>
         <tr>
-          <td><%= i.descripcion %></td>
+          <td><%= i.descripcion %><% if (i.detalle) { %> <%= i.detalle %><% } %><% if (i.defecto) { %> (con defecto: <%= i.defecto %>)<% } %></td>
           <td class="c"><%= fmtCant(i.cantidad) %></td>
           <td class="r"><%= fmt(i.precio_unit) %></td>
           <td class="r"><%= fmt(i.total) %></td>

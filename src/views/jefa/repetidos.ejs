@@ -1,0 +1,230 @@
+<%- include('../partials/head', { titulo: 'Productos repetidos' }) %>
+<%- include('../partials/barra', { usuario, activo: 'reparar' }) %>
+<%
+  // Las tres casillas de siempre. `marcadas` dice cómo arrancan.
+  function opciones(marcadas) {
+    const m = marcadas || { recalcularCosto: true, marcarDefecto: true, descontarInventario: true };
+    return `
+      <div class="opciones-unificar">
+        <label class="check"><input type="checkbox" name="recalcular_costo" value="1" ${m.recalcularCosto ? 'checked' : ''}>
+          Ponerles a esas ventas el costo del producto bueno <small>(la ganancia sale real, no inflada)</small></label>
+        <label class="check"><input type="checkbox" name="marcar_defecto" value="1" ${m.marcarDefecto ? 'checked' : ''}>
+          Marcar esas ventas «con defecto» <small>(salen en el reporte de ventas con defecto)</small></label>
+        <label class="check"><input type="checkbox" name="descontar" value="1" ${m.descontarInventario ? 'checked' : ''}>
+          Descontar del producto bueno las unidades que se vendieron como repetido</label>
+      </div>`;
+  }
+%>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+
+  <div class="panel">
+    <div class="fila-filtro">
+      <div>
+        <h2 style="margin-bottom:2px">Productos repetidos</h2>
+        <p class="ayuda" style="margin:0">
+          Para juntar los productos que se crearon aparte solo para vender una unidad con defecto.
+          <a href="/jefa/reparar">← Volver a Reparar</a>
+        </p>
+      </div>
+      <form method="get" action="/jefa/repetidos" style="margin-left:auto">
+        <label class="campo">Almacén
+          <select name="almacen" onchange="this.form.submit()">
+            <% almacenes.forEach(a => { %>
+              <option value="<%= a.id %>" <%= almacen && a.id === almacen.id ? 'selected' : '' %>><%= a.nombre %></option>
+            <% }) %>
+          </select>
+        </label>
+      </form>
+    </div>
+    <div class="aviso-caja" style="margin:0">
+      <b>Desde ahora no hace falta crear productos para eso.</b> En Facturar, cada línea tiene el botón
+      <span class="defecto-btn" style="opacity:1">defecto</span>: se toca, se escribe el motivo y se le pone el
+      precio rebajado. La unidad sale del inventario correcto, con su costo real, y aparece en el
+      reporte mensual en «Ventas con defecto».
+    </div>
+  </div>
+
+  <% if (previo) { %>
+    <div class="panel previo-unificar">
+      <h3>Revisa antes de aplicar</h3>
+      <p class="ayuda">Todavía no se ha guardado nada. Así queda si confirmas:</p>
+
+      <table class="tabla">
+        <thead><tr><th>Repetido</th><th class="n">Precio</th><th class="n">Costo</th><th class="n">Facturas</th><th class="n">Unidades vendidas</th><th class="n">Se descuentan</th></tr></thead>
+        <tbody>
+          <% previo.repetidos.forEach(r => { %>
+            <tr>
+              <td><b><%= r.nombre %></b> <small class="ayuda" style="margin:0">→ se junta con «<%= previo.real.nombre %>» y se desactiva</small></td>
+              <td class="n"><%= fmt(r.precioVenta) %></td>
+              <td class="n"><%= r.precioCosto ? fmt(r.precioCosto) : 'sin costo' %></td>
+              <td class="n"><%= r.facturas %></td>
+              <td class="n"><%= fmtCant(r.unidades) %></td>
+              <td class="n"><%= r.descontadas ? fmtCant(r.descontadas) : '—' %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+
+      <div class="tarjetas" style="margin-top:16px">
+        <div class="tarjeta">
+          <span>Existencias de «<%= previo.real.nombre %>»</span>
+          <strong><%= fmtCant(previo.real.existenciasAntes) %> → <%= fmtCant(previo.real.existenciasDespues) %></strong>
+        </div>
+        <div class="tarjeta">
+          <span>Facturas que se actualizan</span><strong><%= previo.facturas %></strong>
+        </div>
+        <div class="tarjeta margen">
+          <span>Ganancia de esas facturas</span>
+          <strong><%= fmt(previo.antes.margen) %> → <%= fmt(previo.despues.margen) %></strong>
+        </div>
+      </div>
+      <p class="ayuda">
+        Las facturas no cambian para el cliente: conservan su descripción, su cantidad, su precio y
+        su total. Lo que cambia es a qué producto apuntan<%= previo.opciones.recalcularCosto ? ' y el costo con el que se calcula la ganancia' : '' %>.
+        <% if (!previo.real.controlaStock) { %>«<%= previo.real.nombre %>» no descuenta inventario, así que sus existencias no se tocan.<% } %>
+      </p>
+
+      <form method="post" action="/jefa/repetidos/aplicar" style="display:flex;gap:10px;flex-wrap:wrap">
+        <input type="hidden" name="almacen_id" value="<%= pedido.almacenId %>">
+        <input type="hidden" name="real" value="<%= pedido.realId %>">
+        <% pedido.repetidoIds.forEach(id => { %><input type="hidden" name="repetidos" value="<%= id %>"><% }) %>
+        <% if (pedido.recalcularCosto) { %><input type="hidden" name="recalcular_costo" value="1"><% } %>
+        <% if (pedido.marcarDefecto) { %><input type="hidden" name="marcar_defecto" value="1"><% } %>
+        <% if (pedido.descontarInventario) { %><input type="hidden" name="descontar" value="1"><% } %>
+        <button class="btn prim" type="submit">Sí, juntarlos</button>
+        <a class="btn linea" href="/jefa/repetidos?almacen=<%= pedido.almacenId %>">Cancelar</a>
+      </form>
+    </div>
+  <% } %>
+
+  <% if (almacen) { %>
+    <div class="panel">
+      <h3>Posibles repetidos en <%= almacen.nombre %></h3>
+      <p class="ayuda">
+        Productos <b>sin precio de costo</b> cuyo nombre contiene el de un producto que sí lo tiene
+        («TUBO 1/2 DEFECTO» dentro de «TUBO 1/2»). Es solo una pista: revisa cada grupo, desmarca lo
+        que no sea, y nada se toca hasta que confirmes.
+      </p>
+
+      <% sugerencias.forEach(g => { %>
+        <form method="post" action="/jefa/repetidos/revisar" class="grupo-repetidos">
+          <input type="hidden" name="almacen_id" value="<%= almacen.id %>">
+          <input type="hidden" name="real" value="<%= g.real.id %>">
+          <div class="grupo-real">
+            Se queda: <b><%= g.real.nombre %></b>
+            <small class="ayuda" style="margin:0">
+              · venta <%= fmt(g.real.precio_venta) %> · costo <%= fmt(g.real.precio_costo) %> · hay <%= fmtCant(g.real.existencias) %>
+            </small>
+          </div>
+          <% g.repetidos.forEach(r => { %>
+            <label class="check grupo-rep">
+              <input type="checkbox" name="repetidos" value="<%= r.id %>" checked>
+              <%= r.nombre %>
+              <small>· venta <%= fmt(r.precio_venta) %> · sin costo · vendido <%= fmtCant(r.unidades) %> en <%= r.lineas %> línea(s)</small>
+            </label>
+          <% }) %>
+          <%- opciones() %>
+          <button class="btn linea" type="submit">Revisar este grupo</button>
+        </form>
+      <% }) %>
+      <% if (sugerencias.length === 0) { %>
+        <p class="vacio">No encontré repetidos evidentes en este almacén. Si hay alguno con otro nombre, júntalo abajo a mano.</p>
+      <% } %>
+    </div>
+
+    <div class="panel">
+      <h3>Juntar a mano</h3>
+      <p class="ayuda">
+        Escoge con el círculo el producto <b>que se queda</b> y marca con la casilla los que son
+        <b>repetidos</b> de él. Puedes buscar para encontrarlos más rápido; lo marcado no se pierde al buscar.
+      </p>
+      <form method="post" action="/jefa/repetidos/revisar" id="formManual">
+        <input type="hidden" name="almacen_id" value="<%= almacen.id %>">
+        <input class="in" type="search" id="buscarRepetido" placeholder="Buscar producto…" autocomplete="off" style="width:280px;margin-bottom:10px">
+        <div class="tabla-scroll">
+          <table class="tabla">
+            <thead><tr><th>Se queda</th><th>Repetido</th><th>Producto</th><th class="n">Venta</th><th class="n">Costo</th><th class="n">Existencias</th><th class="n">Vendido</th></tr></thead>
+            <tbody>
+              <% productos.forEach(p => { %>
+                <tr data-nombre="<%= p.nombre.toLowerCase() %>">
+                  <td><input type="radio" name="real" value="<%= p.id %>"></td>
+                  <td><input type="checkbox" name="repetidos" value="<%= p.id %>"></td>
+                  <td><%= p.nombre %></td>
+                  <td class="n"><%= fmt(p.precio_venta) %></td>
+                  <td class="n"><%= p.precio_costo ? fmt(p.precio_costo) : '—' %></td>
+                  <td class="n"><%= fmtCant(p.existencias) %></td>
+                  <td class="n"><%= fmtCant(p.unidades) %></td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+        <%- opciones() %>
+        <button class="btn prim" type="submit">Revisar</button>
+      </form>
+    </div>
+
+    <% if (historial.length) { %>
+      <div class="panel">
+        <h3>Ya unificados</h3>
+        <table class="tabla">
+          <thead><tr><th>Cuándo</th><th>Repetido</th><th>Quedó en</th><th class="n">Líneas movidas</th><th class="n">Unidades descontadas</th><th>Quién</th></tr></thead>
+          <tbody>
+            <% historial.forEach(h => { %>
+              <tr>
+                <td><%= fechaISO(h.creado_en) %></td>
+                <td><%= h.repetido_nombre %></td>
+                <td><%= h.producto_nombre || '—' %></td>
+                <td class="n"><%= h.lineas_movidas %></td>
+                <td class="n"><%= fmtCant(h.unidades_descontadas) %></td>
+                <td><%= h.quien || '—' %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+  <% } %>
+</main>
+<script>
+  (function () {
+    var buscar = document.getElementById('buscarRepetido');
+    if (buscar) {
+      var plano = function (s) {
+        return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      };
+      buscar.addEventListener('input', function () {
+        var partes = plano(buscar.value).split(/\s+/).filter(Boolean);
+        document.querySelectorAll('#formManual tbody tr').forEach(function (tr) {
+          var n = plano(tr.dataset.nombre);
+          tr.hidden = !partes.every(function (t) { return n.indexOf(t) !== -1; });
+        });
+      });
+    }
+    // Un producto no puede ser a la vez el que se queda y un repetido.
+    document.addEventListener('change', function (e) {
+      var tr = e.target.closest('#formManual tbody tr');
+      if (!tr) return;
+      var radio = tr.querySelector('input[type=radio]');
+      var check = tr.querySelector('input[type=checkbox]');
+      if (e.target === radio && radio.checked) check.checked = false;
+      if (e.target === check && check.checked) radio.checked = false;
+    });
+    var manual = document.getElementById('formManual');
+    if (manual) {
+      manual.addEventListener('submit', function (e) {
+        if (!manual.querySelector('input[name=real]:checked')) {
+          e.preventDefault();
+          alert('Escoge con el círculo el producto que se queda.');
+        } else if (!manual.querySelector('input[name=repetidos]:checked')) {
+          e.preventDefault();
+          alert('Marca al menos un repetido.');
+        }
+      });
+    }
+  })();
+</script>
+</body>
+</html>

@@ -47,6 +47,7 @@
             <td>
               <%= i.descripcion %>
               <% if (i.detalle) { %><small><%= i.detalle %></small><% } %>
+              <% if (i.defecto) { %><small>Con defecto: <%= i.defecto %></small><% } %>
             </td>
             <td><%= fmtCant(i.cantidad) %></td>
             <td><%= fmt(i.precio_unit) %></td>

@@ -75,6 +75,47 @@ Ni siquiera un borrado real en la base de datos cambiaría una factura: la refer
 producto es `ON DELETE SET NULL`, así que la línea se quedaría con su descripción y su total,
 solo sin el enlace al producto. Aun así el sistema nunca borra productos: solo los desactiva.
 
+## Vender una unidad con defecto
+
+Cuando una unidad tiene un defecto (rayada, golpeada, sin empaque) y hay que venderla más
+barata, **no se crea un producto nuevo**: en Facturar se agrega el producto de siempre y en su
+línea se toca **«defecto»**. El sistema pide el motivo y, si la línea tiene varias unidades,
+cuántas tienen el defecto; esas quedan en una línea aparte, marcada «Con defecto: rayada», y el
+cursor salta al precio para ponerle el valor rebajado. Tocar la marca la quita.
+
+Así la unidad sale **del inventario correcto** y con **su costo real**, la ganancia de la factura
+es la verdadera (aunque sea pérdida), y en la factura impresa se lee el motivo. Nunca hubo un
+bloqueo para vender por debajo del costo: el precio de cada línea siempre se ha podido cambiar;
+lo que faltaba era una forma ordenada de registrar el porqué.
+
+En el **Reporte mensual** hay una sección **«Ventas con defecto»**: qué se vendió, el motivo, el
+precio normal, a cuánto se vendió, el costo y la pérdida, con totales del mes.
+
+Si alguien intenta crear un producto con «defecto», «dañado», «rayado», «saldo»… en el nombre,
+el catálogo le recuerda que no hace falta y le explica cómo hacerlo desde la caja.
+
+## Productos repetidos
+
+Para limpiar los productos que ya se habían creado aparte (los «TUBO 1/2 DEFECTO»), en
+**Reparar → Productos repetidos** (admin y jefa) se escoge el almacén y el sistema sugiere
+grupos: productos **sin costo** cuyo nombre contiene el de un producto **con costo** del mismo
+almacén. También se pueden juntar a mano, escogiendo cuál se queda y cuáles son repetidos.
+
+Antes de aplicar se muestra exactamente lo que va a pasar (se hace y se deshace, como en
+Reparar). Al confirmar, por cada repetido:
+
+- Sus ventas pasan al producto bueno. **Las facturas no cambian para el cliente**: conservan
+  descripción, cantidad, precio y total.
+- Opcional, marcado por defecto: esas ventas toman el **costo del producto bueno**, y la ganancia
+  de esas facturas se recalcula (antes salía inflada porque el repetido no tenía costo).
+- Opcional: quedan marcadas «con defecto», y salen en el reporte.
+- Opcional: las unidades que se vendieron como repetido se **descuentan del producto bueno**,
+  porque salieron físicamente de ese inventario y nunca se le descontaron.
+- Botones rápidos, traslados y cotizaciones que usaban el repetido pasan al producto bueno.
+- El repetido se **desactiva** (no se borra) y queda registrado en «Ya unificados».
+
+Solo se pueden juntar productos del mismo almacén.
+
 ## De cotización a factura
 
 Cuando el cliente que cotizó vuelve y dice «sí, lo llevo», la cotización no se vuelve a
@@ -473,6 +514,7 @@ src/
   lib/reparar.js                   arreglo de precios invertidos y recálculo de facturas
   lib/arqueo.js                    conteo de billetes y monedas de la caja
   lib/rapidos.js                   botones de facturación rápida de cada sede
+  lib/unificar.js                  juntar productos repetidos en el producto de verdad
   lib/cajas.js                     cajas de todos los almacenes (lo que entregan)
   lib/traslados.js                 mercancía que pasa de un almacén a otro
   lib/movimiento.js                material vendido, trasladado y recibido en el día

@@ -304,6 +304,30 @@ async function pantallaFacturar(req, res, { desdeCotizacion = null } = {}) {
 
 router.get('/', (req, res) => pantallaFacturar(req, res));
 
+// Una línea lista para guardar. `productos` trae, de ESTE almacén, los productos de la venta.
+// · El costo es el del producto en este momento (foto del costo para la ganancia).
+// · El precio de lista es el del catálogo: así se sabe cuánto se rebajó una unidad.
+// · `defecto` es el motivo cuando se vende una unidad con defecto («rayada», «golpeada»).
+//   Se vende desde su producto de siempre: descuenta SU inventario y lleva SU costo real.
+function lineaDocumento(i, productos) {
+  const cantidad = Number(i.cantidad) || 0;
+  const precio = Number(i.precio_unit) || 0;
+  const pid = Number(i.producto_id) || null;
+  const prod = pid ? productos.get(pid) : null;
+  const defecto = String(i.defecto || '').trim().slice(0, 80);
+  return {
+    producto_id: prod ? pid : null,
+    descripcion: String(i.descripcion || '').slice(0, 200) || 'Producto',
+    detalle: i.detalle ? String(i.detalle).slice(0, 80) : null,
+    cantidad,
+    precio_unit: precio,
+    costo_unit: prod ? Number(prod.precio_costo) : 0,
+    total: cantidad * precio,
+    defecto: defecto || null,
+    precio_lista: prod ? Number(prod.precio_venta) : null,
+  };
+}
+
 // Crea una factura (o cotización) completa dentro de una transacción.
 async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
   const items = Array.isArray(cuerpo.items) ? cuerpo.items : [];
@@ -327,7 +351,7 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     const stock = new Map();
     if (ids.length > 0) {
       const { rows } = await client.query(
-        'SELECT id, precio_costo, existencias, controla_stock, nombre FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
+        'SELECT id, precio_costo, precio_venta, existencias, controla_stock, nombre FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
         [almacenId, ids]
       );
       for (const p of rows) {
@@ -336,21 +360,7 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
       }
     }
 
-    const preparados = items.map((i) => {
-      const cantidad = Number(i.cantidad) || 0;
-      const precio = Number(i.precio_unit) || 0;
-      const pid = Number(i.producto_id) || null;
-      const costoUnit = pid && costos.has(pid) ? costos.get(pid) : 0;
-      return {
-        producto_id: pid && costos.has(pid) ? pid : null,
-        descripcion: String(i.descripcion || '').slice(0, 200) || 'Producto',
-        detalle: i.detalle ? String(i.detalle).slice(0, 80) : null,
-        cantidad,
-        precio_unit: precio,
-        costo_unit: costoUnit,
-        total: cantidad * precio,
-      };
-    });
+    const preparados = items.map((i) => lineaDocumento(i, stock));
 
     const tot = calcularTotales(preparados, cuerpo.descuento, cuerpo.iva);
     const costoTotal = preparados.reduce((acc, i) => acc + i.costo_unit * i.cantidad, 0);
@@ -401,9 +411,21 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
 
     for (const i of preparados) {
       await client.query(
-        `INSERT INTO documento_items (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [documentoId, i.producto_id, i.descripcion, i.detalle, i.cantidad, i.precio_unit, i.costo_unit, i.total]
+        `INSERT INTO documento_items
+           (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total, defecto, precio_lista)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          documentoId,
+          i.producto_id,
+          i.descripcion,
+          i.detalle,
+          i.cantidad,
+          i.precio_unit,
+          i.costo_unit,
+          i.total,
+          i.defecto,
+          i.precio_lista,
+        ]
       );
 
       // Solo las facturas mueven inventario; las cotizaciones no.
@@ -518,7 +540,7 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
     const stock = new Map();
     if (ids.length > 0) {
       const { rows } = await client.query(
-        'SELECT id, precio_costo, existencias, controla_stock, nombre FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
+        'SELECT id, precio_costo, precio_venta, existencias, controla_stock, nombre FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
         [almacenId, ids]
       );
       for (const p of rows) {
@@ -527,20 +549,7 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
       }
     }
 
-    const preparados = items.map((i) => {
-      const cantidad = Number(i.cantidad) || 0;
-      const precio = Number(i.precio_unit) || 0;
-      const pid = Number(i.producto_id) || null;
-      return {
-        producto_id: pid && costos.has(pid) ? pid : null,
-        descripcion: String(i.descripcion || '').slice(0, 200) || 'Producto',
-        detalle: i.detalle ? String(i.detalle).slice(0, 80) : null,
-        cantidad,
-        precio_unit: precio,
-        costo_unit: pid && costos.has(pid) ? costos.get(pid) : 0,
-        total: cantidad * precio,
-      };
-    });
+    const preparados = items.map((i) => lineaDocumento(i, stock));
 
     const tot = calcularTotales(preparados, cuerpo.descuento, cuerpo.iva);
     const costoTotal = preparados.reduce((acc, i) => acc + i.costo_unit * i.cantidad, 0);
@@ -572,9 +581,21 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
 
     for (const i of preparados) {
       await client.query(
-        `INSERT INTO documento_items (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [documentoId, i.producto_id, i.descripcion, i.detalle, i.cantidad, i.precio_unit, i.costo_unit, i.total]
+        `INSERT INTO documento_items
+           (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total, defecto, precio_lista)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          documentoId,
+          i.producto_id,
+          i.descripcion,
+          i.detalle,
+          i.cantidad,
+          i.precio_unit,
+          i.costo_unit,
+          i.total,
+          i.defecto,
+          i.precio_lista,
+        ]
       );
 
       if (anterior.tipo === 'factura' && i.producto_id && stock.get(i.producto_id)?.controla_stock) {
@@ -837,6 +858,7 @@ router.get('/documentos/:id/facturar', async (req, res) => {
         producto_id: conProducto(i) ? i.producto_id : null,
         descripcion: i.descripcion,
         detalle: i.detalle || null,
+        defecto: i.defecto || null,
         cantidad: Number(i.cantidad),
         precio: Number(i.precio_unit),
         unidad: i.unidad || 'unidad',
@@ -890,6 +912,7 @@ router.get('/documentos/:id/editar', async (req, res) => {
       producto_id: i.producto_id,
       descripcion: i.descripcion,
       detalle: i.detalle,
+      defecto: i.defecto || null,
       cantidad: Number(i.cantidad),
       precio: Number(i.precio_unit),
     })),

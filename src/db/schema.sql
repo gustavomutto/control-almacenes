@@ -282,3 +282,27 @@ CREATE INDEX IF NOT EXISTS idx_rapido_items_boton ON boton_rapido_items (boton_i
 ALTER TABLE documentos ADD COLUMN IF NOT EXISTS cotizacion_id INTEGER
   REFERENCES documentos(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_documentos_cotizacion ON documentos (cotizacion_id);
+
+-- ===================== VENTAS CON DEFECTO =====================
+-- Una unidad con defecto se vende desde SU producto (descuenta su inventario y guarda su
+-- costo real), marcada con el motivo. Así no hace falta crear productos repetidos.
+ALTER TABLE documento_items ADD COLUMN IF NOT EXISTS defecto TEXT;
+-- Precio del catálogo en el momento de vender: para saber cuánto se rebajó.
+ALTER TABLE documento_items ADD COLUMN IF NOT EXISTS precio_lista NUMERIC(14,2);
+CREATE INDEX IF NOT EXISTS idx_items_defecto ON documento_items (documento_id) WHERE defecto IS NOT NULL;
+
+-- ===================== PRODUCTOS REPETIDOS UNIFICADOS =====================
+-- Registro de cada unificación: qué repetido se juntó con qué producto y qué se movió.
+CREATE TABLE IF NOT EXISTS unificaciones (
+  id SERIAL PRIMARY KEY,
+  almacen_id INTEGER NOT NULL REFERENCES almacenes(id) ON DELETE CASCADE,
+  producto_id INTEGER REFERENCES productos(id) ON DELETE SET NULL,
+  repetido_id INTEGER REFERENCES productos(id) ON DELETE SET NULL,
+  repetido_nombre TEXT NOT NULL,
+  lineas_movidas INTEGER NOT NULL DEFAULT 0,
+  unidades_vendidas NUMERIC(14,3) NOT NULL DEFAULT 0,
+  unidades_descontadas NUMERIC(14,3) NOT NULL DEFAULT 0,
+  costo_recalculado BOOLEAN NOT NULL DEFAULT false,
+  registrado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
