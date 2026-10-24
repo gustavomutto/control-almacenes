@@ -249,3 +249,36 @@ CREATE TABLE IF NOT EXISTS arqueos (
 ALTER TABLE arqueos DROP CONSTRAINT IF EXISTS arqueos_unico;
 ALTER TABLE arqueos ADD CONSTRAINT arqueos_unico UNIQUE (almacen_id, fecha, usuario_id);
 CREATE INDEX IF NOT EXISTS idx_arqueos_almacen_fecha ON arqueos (almacen_id, fecha);
+
+-- ===================== FACTURACIÓN RÁPIDA =====================
+-- Botones que cargan de una vez los productos que más se venden. Son de cada almacén:
+-- cada sede arma los suyos con sus propios productos y sus propios precios.
+CREATE TABLE IF NOT EXISTS botones_rapidos (
+  id SERIAL PRIMARY KEY,
+  almacen_id INTEGER NOT NULL REFERENCES almacenes(id) ON DELETE CASCADE,
+  etiqueta TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT 'azul',
+  orden INTEGER NOT NULL DEFAULT 0,
+  activo BOOLEAN NOT NULL DEFAULT TRUE,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Un botón puede traer un solo producto o un combo de varios.
+CREATE TABLE IF NOT EXISTS boton_rapido_items (
+  id SERIAL PRIMARY KEY,
+  boton_id INTEGER NOT NULL REFERENCES botones_rapidos(id) ON DELETE CASCADE,
+  producto_id INTEGER NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
+  cantidad NUMERIC(14,3) NOT NULL DEFAULT 1,
+  orden INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_rapidos_almacen ON botones_rapidos (almacen_id, orden);
+CREATE INDEX IF NOT EXISTS idx_rapido_items_boton ON boton_rapido_items (boton_id);
+
+-- ===================== DE COTIZACIÓN A FACTURA =====================
+-- La factura recuerda de qué cotización salió. Así la cotización muestra «facturada en la
+-- N° X» y nadie la cobra dos veces sin darse cuenta. Si la cotización se borrara, la
+-- factura sigue intacta: solo pierde el enlace.
+ALTER TABLE documentos ADD COLUMN IF NOT EXISTS cotizacion_id INTEGER
+  REFERENCES documentos(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_documentos_cotizacion ON documentos (cotizacion_id);

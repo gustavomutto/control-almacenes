@@ -19,6 +19,9 @@
       <%= papelNombre %>
     </span>
     <button class="btn prim" onclick="window.print()">Imprimir</button>
+    <% if (doc.tipo === 'cotizacion') { %>
+      <a class="btn cobrar" href="/almacen/documentos/<%= doc.id %>/facturar">Pasar a factura</a>
+    <% } %>
   </div>
 
   <div id="print-area">

@@ -17,6 +17,14 @@ const { movimientoDelDia, ultimosDias, movimientoExcel } = require('../lib/movim
 const { inventarioExcel } = require('../lib/importar');
 const { revisarInventario, aplicarInventario, filasParaFormulario } = require('../lib/inventario');
 const {
+  listarRapidos,
+  rapidosParaVender,
+  guardarRapido,
+  borrarRapido,
+  moverRapido,
+  COLORES,
+} = require('../lib/rapidos');
+const {
   BILLETES,
   MONEDAS,
   efectivoDeLaCaja,
@@ -252,9 +260,11 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
 
 // ============================ FACTURAR ============================
 
-router.get('/', async (req, res) => {
+// La pantalla de venta. `desdeCotizacion` llega cuando se abre para cobrar una cotización:
+// entonces la venta nueva arranca con lo cotizado ya puesto.
+async function pantallaFacturar(req, res, { desdeCotizacion = null } = {}) {
   const almacenId = req.session.usuario.almacenId;
-  const [almacen, productos, ultima] = await Promise.all([
+  const [almacen, productos, ultima, rapidos] = await Promise.all([
     cargarAlmacen(almacenId),
     pool.query(
       `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
@@ -266,6 +276,7 @@ router.get('/', async (req, res) => {
        WHERE almacen_id = $1 AND tipo = 'factura' ORDER BY id DESC LIMIT 1`,
       [almacenId]
     ),
+    rapidosParaVender(pool, almacenId),
   ]);
 
   const proximo = await pool.query(
@@ -280,14 +291,18 @@ router.get('/', async (req, res) => {
     almacen,
     papelNombre: NOMBRES_PAPEL[almacen.papel] || almacen.papel,
     productos: productos.rows,
+    rapidos,
     editando: null,
+    desdeCotizacion,
     proximoNumero: proximo.rows[0].n,
     ultima: ultima.rows[0] || null,
     activo: 'facturar',
     mensaje: req.query.ok || null,
     error: req.query.error || null,
   });
-});
+}
+
+router.get('/', (req, res) => pantallaFacturar(req, res));
 
 // Crea una factura (o cotización) completa dentro de una transacción.
 async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
@@ -347,10 +362,22 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     const pagado = pagos.reduce((acc, p) => acc + (Number(p.valor) || 0), 0);
     const cambio = tipo === 'factura' ? Math.max(0, pagado - tot.total) : 0;
 
+    // Una factura que sale de una cotización la recuerda. Solo se acepta una cotización
+    // de este mismo almacén: el número que mande el navegador no basta.
+    let cotizacionId = null;
+    if (tipo === 'factura' && Number(cuerpo.cotizacion_id) > 0) {
+      const { rows: cot } = await client.query(
+        "SELECT id FROM documentos WHERE id = $1 AND almacen_id = $2 AND tipo = 'cotizacion'",
+        [Number(cuerpo.cotizacion_id), almacenId]
+      );
+      cotizacionId = cot.length ? cot[0].id : null;
+    }
+
     const { rows: docRows } = await client.query(
       `INSERT INTO documentos
-        (almacen_id, tipo, numero, fecha, cliente, m2, subtotal, descuento, iva, total, costo_total, margen, cambio, registrado_por)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        (almacen_id, tipo, numero, fecha, cliente, m2, subtotal, descuento, iva, total, costo_total, margen, cambio,
+         registrado_por, cotizacion_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        RETURNING id`,
       [
         almacenId,
@@ -367,6 +394,7 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
         margen,
         cambio,
         usuarioId,
+        cotizacionId,
       ]
     );
     const documentoId = docRows[0].id;
@@ -691,6 +719,12 @@ router.get('/documentos', async (req, res) => {
   // Las cotizaciones no tienen forma de pago, así que ahí el filtro no aplica.
   const pago = tipo === 'factura' && FILTROS_PAGO[req.query.pago] ? req.query.pago : 'todos';
   const filtro = FILTROS_PAGO[pago];
+  // Buscar por número o por cliente, en TODAS las fechas: el cliente que vuelve con su
+  // cotización no siempre se acuerda de qué día fue.
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  const condicionFecha = q
+    ? `AND (d.numero::text = $2 OR d.cliente ILIKE '%' || $2 || '%')`
+    : 'AND d.fecha = $2';
 
   const [almacen, docs, porMetodo] = await Promise.all([
     cargarAlmacen(almacenId),
@@ -698,12 +732,19 @@ router.get('/documentos', async (req, res) => {
       `SELECT d.*, u.nombre AS vendedor,
               (SELECT string_agg(p.metodo || ': ' || to_char(p.valor,'FM999G999G999'), ', ')
                  FROM documento_pagos p WHERE p.documento_id = d.id) AS pagos,
-              (SELECT COUNT(DISTINCT p.metodo) FROM documento_pagos p WHERE p.documento_id = d.id) AS formas
+              (SELECT COUNT(DISTINCT p.metodo) FROM documento_pagos p WHERE p.documento_id = d.id) AS formas,
+              -- En qué facturas terminó una cotización (las anuladas no cuentan)…
+              (SELECT json_agg(json_build_object('id', f.id, 'numero', f.numero) ORDER BY f.id)
+                 FROM documentos f
+                WHERE f.cotizacion_id = d.id AND f.tipo = 'factura' AND f.anulada = false) AS facturas_hechas,
+              -- …y de qué cotización salió una factura.
+              (SELECT c.numero FROM documentos c WHERE c.id = d.cotizacion_id) AS cotizacion_numero
        FROM documentos d LEFT JOIN usuarios u ON u.id = d.registrado_por
-       WHERE d.almacen_id = $1 AND d.fecha = $2 AND d.tipo = $3
+       WHERE d.almacen_id = $1 AND d.tipo = $3 ${condicionFecha}
          ${filtro ? 'AND ' + filtro.condicion : ''}
-       ORDER BY d.numero DESC`,
-      [almacenId, fecha, tipo]
+       ORDER BY d.numero DESC
+       LIMIT 300`,
+      [almacenId, q || fecha, tipo]
     ),
     // De lo cobrado ese día, cuánto entró por cada forma de pago (aquí las mixtas sí se
     // reparten: la parte en efectivo suma en efectivo y la otra en transferencia).
@@ -720,7 +761,7 @@ router.get('/documentos', async (req, res) => {
 
   // Cuánto de ese dinero corresponde a la forma de pago filtrada.
   const enEsteMetodo =
-    filtro && filtro.patron
+    !q && filtro && filtro.patron
       ? porMetodo.rows
           .filter((m) => new RegExp(filtro.patron.replace(/%/g, ''), 'i').test(m.metodo))
           .reduce((acc, m) => acc + Number(m.valor), 0)
@@ -733,6 +774,7 @@ router.get('/documentos', async (req, res) => {
     fecha,
     tipo,
     pago,
+    q,
     filtroNombre: filtro ? filtro.nombre : null,
     enEsteMetodo,
     total,
@@ -740,6 +782,80 @@ router.get('/documentos', async (req, res) => {
     activo: 'documentos',
     mensaje: req.query.ok || null,
     error: req.query.error || null,
+  });
+});
+
+// ======================= DE COTIZACIÓN A FACTURA =======================
+// El cliente que cotizó vuelve y dice «sí, lo llevo»: la cotización se abre en la pantalla
+// de venta como una FACTURA NUEVA, con su propio número, ya cargada con lo cotizado. La
+// cotización no se toca: queda como estaba y muestra en qué factura terminó.
+
+router.get('/documentos/:id/facturar', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const { rows } = await pool.query(
+    "SELECT * FROM documentos WHERE id = $1 AND almacen_id = $2 AND tipo = 'cotizacion'",
+    [req.params.id, almacenId]
+  );
+  if (rows.length === 0) {
+    return res.redirect(
+      '/almacen/documentos?tipo=cotizacion&error=' + encodeURIComponent('Esa cotización no existe en este almacén.')
+    );
+  }
+  const cot = rows[0];
+
+  const [items, previas] = await Promise.all([
+    // El producto se busca SOLO en este almacén: el precio, el inventario y el costo que
+    // valen son los de esta sede.
+    pool.query(
+      `SELECT i.*, p.nombre AS producto_nombre, p.unidad, p.precio_venta AS precio_actual,
+              p.existencias, p.controla_stock, p.activo AS producto_activo
+         FROM documento_items i
+         LEFT JOIN productos p ON p.id = i.producto_id AND p.almacen_id = $2
+        WHERE i.documento_id = $1
+        ORDER BY i.id`,
+      [cot.id, almacenId]
+    ),
+    pool.query(
+      `SELECT id, numero, fecha FROM documentos
+        WHERE cotizacion_id = $1 AND tipo = 'factura' AND anulada = false ORDER BY id`,
+      [cot.id]
+    ),
+  ]);
+
+  const conProducto = (i) => Boolean(i.producto_id && i.producto_nombre);
+
+  await pantallaFacturar(req, res, {
+    desdeCotizacion: {
+      id: cot.id,
+      numero: cot.numero,
+      fecha: fechaTexto(cot.fecha),
+      cliente: cot.cliente || '',
+      descuento: Number(cot.descuento) || 0,
+      iva: Number(cot.iva) > 0,
+      // Se cobra al precio que se le prometió al cliente en la cotización.
+      items: items.rows.map((i) => ({
+        producto_id: conProducto(i) ? i.producto_id : null,
+        descripcion: i.descripcion,
+        detalle: i.detalle || null,
+        cantidad: Number(i.cantidad),
+        precio: Number(i.precio_unit),
+        unidad: i.unidad || 'unidad',
+        existencias: Number(i.existencias) || 0,
+        stock: conProducto(i) && Boolean(i.controla_stock),
+      })),
+      // Para avisar: lo que cambió de precio en el catálogo desde que se cotizó…
+      cambiosPrecio: items.rows
+        .filter((i) => conProducto(i) && Math.round(Number(i.precio_actual)) !== Math.round(Number(i.precio_unit)))
+        .map((i) => ({
+          descripcion: i.descripcion,
+          cotizado: Number(i.precio_unit),
+          actual: Number(i.precio_actual),
+        })),
+      // …lo que ya no está en el catálogo…
+      fueraDeCatalogo: items.rows.filter((i) => conProducto(i) && !i.producto_activo).map((i) => i.descripcion),
+      // …y si esta cotización ya se cobró antes.
+      facturas: previas.rows.map((f) => ({ id: f.id, numero: f.numero })),
+    },
   });
 });
 
@@ -785,6 +901,7 @@ router.get('/documentos/:id/editar', async (req, res) => {
     papelNombre: NOMBRES_PAPEL[almacen.papel] || almacen.papel,
     productos: productos.rows,
     editando,
+    desdeCotizacion: null,
     mensaje: null,
     error: null,
   };
@@ -794,6 +911,8 @@ router.get('/documentos/:id/editar', async (req, res) => {
   }
   res.render('almacen/facturar', {
     ...comunes,
+    // Corrigiendo una factura también sirven los botones rápidos.
+    rapidos: await rapidosParaVender(pool, almacenId),
     proximoNumero: doc.numero,
     ultima: { id: doc.id, numero: doc.numero },
     activo: 'facturar',
@@ -917,6 +1036,85 @@ montarCatalogo({
   lugar: 'el catálogo',
   conPrecio: true,
   almacenDe: (req) => req.session.usuario.almacenId,
+});
+
+// ======================= FACTURACIÓN RÁPIDA (BOTONES) =======================
+// Cada almacén arma los suyos y solo con sus propios productos: todo va amarrado al
+// almacén de la sesión, así que una sede nunca ve ni toca los botones de otra.
+
+router.get('/rapidos', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const [almacen, botones, productos] = await Promise.all([
+    cargarAlmacen(almacenId),
+    listarRapidos(pool, almacenId),
+    pool.query(
+      `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
+       FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
+      [almacenId]
+    ),
+  ]);
+  res.render('almacen/rapidos', {
+    almacen,
+    botones,
+    colores: COLORES,
+    productos: productos.rows.map((p) => ({
+      id: p.id,
+      nombre: p.nombre,
+      unidad: p.unidad,
+      precio: Number(p.precio_venta),
+    })),
+    activo: 'rapidos',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.post('/rapidos', express.json(), async (req, res) => {
+  const destino = '/almacen/rapidos';
+  try {
+    await guardarRapido(pool, {
+      almacenId: req.session.usuario.almacenId,
+      id: req.body.id,
+      etiqueta: req.body.etiqueta,
+      color: req.body.color,
+      items: req.body.items,
+      activo: req.body.activo,
+    });
+    const botones = await listarRapidos(pool, req.session.usuario.almacenId);
+    responder(req, res, {
+      destino,
+      ok: 'Botón guardado.',
+      json: { botones, mensaje: req.body.id ? 'Botón actualizado.' : 'Botón creado.' },
+    });
+  } catch (err) {
+    responder(req, res, { destino, error: err.message });
+  }
+});
+
+router.post('/rapidos/:id/eliminar', express.json(), async (req, res) => {
+  const destino = '/almacen/rapidos';
+  try {
+    await borrarRapido(pool, { almacenId: req.session.usuario.almacenId, id: req.params.id });
+    const botones = await listarRapidos(pool, req.session.usuario.almacenId);
+    responder(req, res, { destino, ok: 'Botón eliminado.', json: { botones, mensaje: 'Botón eliminado.' } });
+  } catch (err) {
+    responder(req, res, { destino, error: err.message });
+  }
+});
+
+router.post('/rapidos/:id/mover', express.json(), async (req, res) => {
+  const destino = '/almacen/rapidos';
+  try {
+    await moverRapido(pool, {
+      almacenId: req.session.usuario.almacenId,
+      id: req.params.id,
+      direccion: req.body.direccion === 'arriba' ? 'arriba' : 'abajo',
+    });
+    const botones = await listarRapidos(pool, req.session.usuario.almacenId);
+    responder(req, res, { destino, ok: 'Orden cambiado.', json: { botones, mensaje: '' } });
+  } catch (err) {
+    responder(req, res, { destino, error: err.message });
+  }
 });
 
 // ============================ CAJA DEL DÍA ============================

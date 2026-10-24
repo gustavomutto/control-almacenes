@@ -26,11 +26,13 @@ administración y la ganancia se calcula solo para ellos.
 - **Facturar**: busca productos (escribe `3*lamina` para 3 unidades), precio editable línea
   por línea, descuento, IVA 19% opcional, varias formas de pago con cálculo de cambio, y
   vista previa de cómo saldrá impresa. Al cobrar, descuenta el inventario.
+- **Rápidos**: botones de facturación rápida, propios de cada sede (ver abajo).
 - **Cotizar**: calculadora de metros cuadrados para techos PVC (lámina, cornisa, omega,
   vigueta, ángulo y tornillos, con las mismas fórmulas del programa original) más productos
   sueltos. Las cotizaciones no mueven inventario.
-- **Facturas**: historial por día con **filtro por forma de pago**, reimprimir, **editar**,
-  cambiar la forma de pago y anular (al anular, el inventario se devuelve).
+- **Facturas**: historial por día con **filtro por forma de pago** y **búsqueda por número o
+  cliente en todas las fechas**, reimprimir, **editar**, cambiar la forma de pago, anular (al
+  anular, el inventario se devuelve) y **pasar una cotización a factura**.
 - **Productos**: catálogo con precio de venta, unidad y existencias; buscador, edición en la
   misma fila, entradas de mercancía y carga del inventario desde Excel (se descarga como está
   hoy, se llena y se sube). Nada de esto recarga la pantalla.
@@ -72,6 +74,51 @@ mismo historial.
 Ni siquiera un borrado real en la base de datos cambiaría una factura: la referencia al
 producto es `ON DELETE SET NULL`, así que la línea se quedaría con su descripción y su total,
 solo sin el enlace al producto. Aun así el sistema nunca borra productos: solo los desactiva.
+
+## De cotización a factura
+
+Cuando el cliente que cotizó vuelve y dice «sí, lo llevo», la cotización no se vuelve a
+digitar: en «Facturas» → tipo *Cotizaciones*, cada una tiene el botón **«Pasar a factura»**
+(también está en la pantalla de imprimir la cotización). Para encontrar una cotización de
+otro día, el buscador acepta el **número** o el **nombre del cliente** y busca en todas las
+fechas.
+
+El botón abre la pantalla de venta con una **factura nueva, con su propio número**, ya cargada
+con los productos, cantidades, detalles, cliente, descuento e IVA de la cotización. Se cobra al
+**precio cotizado**, que fue lo que se le prometió al cliente; si algún producto cambió de precio
+en el catálogo desde entonces, una franja azul lo avisa («cotizado $ 28.000, hoy $ 32.000»), y
+antes de cobrar se puede cambiar cualquier cantidad o precio. Si había otra venta a medias en
+pantalla, queda **en espera**: no se pierde nada.
+
+Al cobrar, la factura descuenta inventario como cualquier venta, toma el costo del momento para
+la ganancia y queda **enlazada a su cotización**. La cotización no se modifica, pero en el
+historial dice **«Facturada en N° X»**, y la factura dice **«de la cotización N° Y»**. Si alguien
+intenta cobrar de nuevo una cotización ya facturada, el sistema lo pregunta y la franja lo advierte
+en rojo (puede ser otra venta legítima). Si la factura se anula, la cotización vuelve a quedar
+pendiente. El botón **«Soltar la cotización»** cobra lo cargado como una venta normal, sin enlace.
+
+Cada sede solo puede pasar a factura **sus propias** cotizaciones: el enlace se verifica en el
+servidor contra el almacén de quien cobra.
+
+## Facturación rápida (botones)
+
+Para lo que se vende todo el día sin tener que buscarlo: en **«Rápidos»** cada almacén arma sus
+botones y en la pantalla de venta aparecen encima del buscador. Un clic —o `Alt+1` … `Alt+9` para
+los primeros nueve— carga de una vez lo que el botón trae, con su cantidad, y abajo dice qué
+agregó.
+
+Un botón puede traer **un solo producto** («1 × Tubo PVC 1/2») o **un combo** («3 × Lámina,
+2 × Omega, 1 × Tornillos»): se arma buscando los productos y poniéndole la cantidad a cada uno.
+Además tiene nombre corto, color para distinguirlo de lejos, y se puede **editar, apagar sin
+borrarlo, reordenar** (los atajos siguen el orden) **y borrar**. Borrar un botón no toca los
+productos ni las ventas.
+
+**Cada sede es independiente**: los botones se guardan con el almacén, se arman solo con los
+productos de ese almacén y usan su precio. Dos sedes pueden tener un botón con el mismo nombre y
+cada una carga lo suyo; ninguna ve ni puede tocar los botones de la otra.
+
+Si a un botón le quitan del catálogo alguno de sus productos, deja de aparecer al facturar —para
+que nadie cobre algo que ya no existe— y en «Rápidos» queda marcado como **«revisar»**.
 
 ## Filtrar las facturas por forma de pago
 
@@ -425,6 +472,7 @@ src/
   lib/inventario.js                cargar inventario desde Excel (con o sin costos)
   lib/reparar.js                   arreglo de precios invertidos y recálculo de facturas
   lib/arqueo.js                    conteo de billetes y monedas de la caja
+  lib/rapidos.js                   botones de facturación rápida de cada sede
   lib/cajas.js                     cajas de todos los almacenes (lo que entregan)
   lib/traslados.js                 mercancía que pasa de un almacén a otro
   lib/movimiento.js                material vendido, trasladado y recibido en el día
@@ -445,6 +493,8 @@ public/js/cotizar.js                pantalla de cotización
 public/js/espera.js                 varias facturas abiertas a la vez
 public/js/catalogo.js               productos y bodega sin recargar (buscador y edición)
 public/js/arqueo.js                 contar los billetes y monedas de la caja
+public/js/rapidos.js                los botones rápidos en la pantalla de venta
+public/js/rapidos_editor.js         armar y ordenar esos botones
 ```
 
 ## Desplegar en Railway

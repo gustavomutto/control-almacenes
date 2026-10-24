@@ -7,8 +7,16 @@
   <div class="panel">
     <div class="fila-filtro">
       <div>
-        <h2 style="margin-bottom:2px"><%= tipo === 'factura' ? 'Facturas' : 'Cotizaciones' %> del día</h2>
-        <p class="ayuda" style="margin:0"><%= almacen.nombre %></p>
+        <% if (q) { %>
+          <h2 style="margin-bottom:2px"><%= tipo === 'factura' ? 'Facturas' : 'Cotizaciones' %> que coinciden con «<%= q %>»</h2>
+          <p class="ayuda" style="margin:0">
+            <%= almacen.nombre %> · en todas las fechas ·
+            <a href="/almacen/documentos?tipo=<%= tipo %>&fecha=<%= fecha %>">Volver al día</a>
+          </p>
+        <% } else { %>
+          <h2 style="margin-bottom:2px"><%= tipo === 'factura' ? 'Facturas' : 'Cotizaciones' %> del día</h2>
+          <p class="ayuda" style="margin:0"><%= almacen.nombre %></p>
+        <% } %>
       </div>
       <form method="get" action="/almacen/documentos" style="margin-left:auto;display:flex;gap:10px;flex-wrap:wrap">
         <label class="campo">Tipo
@@ -28,17 +36,23 @@
             </select>
           </label>
         <% } %>
-        <label class="campo">Fecha <input type="date" name="fecha" value="<%= fecha %>" max="<%= hoy %>" onchange="this.form.submit()"></label>
+        <label class="campo">Fecha <input type="date" name="fecha" value="<%= fecha %>" max="<%= hoy %>"
+          onchange="this.form.q.value='';this.form.submit()"></label>
+        <label class="campo">Buscar N° o cliente
+          <input type="search" name="q" value="<%= q %>" placeholder="<%= tipo === 'cotizacion' ? 'Ej: 37 o Pedro' : 'Ej: 120 o Pedro' %>"
+                 autocomplete="off" style="width:190px">
+        </label>
+        <button class="btn linea" type="submit" style="align-self:flex-end">Buscar</button>
       </form>
     </div>
 
     <div class="tarjetas">
       <div class="tarjeta venta">
-        <span><%= pago === 'todos' ? 'Total del día' : 'Total de estas facturas' %></span>
+        <span><%= q ? 'Total de lo encontrado' : (pago === 'todos' ? 'Total del día' : 'Total de estas facturas') %></span>
         <strong><%= fmt(total) %></strong>
       </div>
       <div class="tarjeta">
-        <span><%= pago === 'todos' ? 'Documentos' : 'Facturas que coinciden' %></span>
+        <span><%= q ? 'Encontradas' : (pago === 'todos' ? 'Documentos' : 'Facturas que coinciden') %></span>
         <strong><%= documentos.filter(d => !d.anulada).length %></strong>
       </div>
       <% if (enEsteMetodo !== null) { %>
@@ -74,6 +88,10 @@
             <td>
               <%= d.numero %><%= d.anulada ? ' (anulada)' : '' %>
               <% if (tipo === 'factura' && Number(d.formas) > 1) { %><small class="etiqueta">mixta</small><% } %>
+              <% if (q) { %><br><small class="ayuda" style="margin:0"><%= fechaISO(d.fecha) %></small><% } %>
+              <% if (tipo === 'factura' && d.cotizacion_numero) { %>
+                <br><a class="enlace-doc" href="/almacen/imprimir/<%= d.cotizacion_id %>?auto=0">de la cotización N° <%= d.cotizacion_numero %></a>
+              <% } %>
             </td>
             <td><%= d.cliente || 'Consumidor final' %></td>
             <td><%= d.vendedor || '—' %></td>
@@ -100,6 +118,19 @@
             </td>
             <td class="n"><%= fmt(d.total) %></td>
             <td class="n">
+              <% if (tipo === 'cotizacion') { %>
+                <% const hechas = d.facturas_hechas || [] %>
+                <% if (hechas.length) { %>
+                  <span class="facturada">
+                    Facturada en
+                    <% hechas.forEach((f, i) => { %><%= i ? ', ' : '' %><a href="/almacen/imprimir/<%= f.id %>?auto=0">N° <%= f.numero %></a><% }) %>
+                  </span>
+                  <a class="btn linea mini" href="/almacen/documentos/<%= d.id %>/facturar"
+                     onclick="return confirm('Esta cotización ya se facturó en la N° <%= hechas.map(f => f.numero).join(', ') %>. ¿Es otra venta y quieres facturarla de nuevo?')">Facturar otra vez</a>
+                <% } else { %>
+                  <a class="btn cobrar mini" href="/almacen/documentos/<%= d.id %>/facturar">Pasar a factura</a>
+                <% } %>
+              <% } %>
               <a class="btn linea mini" href="/almacen/imprimir/<%= d.id %>?auto=0">Ver / imprimir</a>
               <% if (d.editable) { %>
                 <a class="btn linea mini" href="/almacen/documentos/<%= d.id %>/editar">Editar</a>
@@ -116,7 +147,9 @@
         <% }) %>
         <% if (documentos.length === 0) { %>
           <tr><td colspan="6" class="vacio">
-            <% if (pago === 'todos') { %>
+            <% if (q) { %>
+              Ninguna <%= tipo === 'factura' ? 'factura' : 'cotización' %> tiene el número o el cliente «<%= q %>».
+            <% } else if (pago === 'todos') { %>
               No hay <%= tipo === 'factura' ? 'facturas' : 'cotizaciones' %> este día.
             <% } else { %>
               Ninguna factura de este día coincide con el filtro «<%= filtroNombre %>».

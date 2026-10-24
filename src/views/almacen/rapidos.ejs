@@ -1,0 +1,82 @@
+<%- include('../partials/head', { titulo: 'Facturación rápida — ' + almacen.nombre }) %>
+<%- include('../partials/barra', { usuario, activo: 'rapidos' }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+
+  <div class="panel">
+    <div class="fila-filtro">
+      <div>
+        <h2 style="margin-bottom:2px">Facturación rápida</h2>
+        <p class="ayuda" style="margin:0">
+          Botones para cargar de un clic lo que más vendes en <b><%= almacen.nombre %></b>. Un botón
+          puede traer un solo producto o varios de una vez, cada uno con su cantidad.
+          Estos botones son de esta sede: cada almacén arma los suyos con sus propios productos.
+        </p>
+      </div>
+      <a class="btn linea" style="margin-left:auto" href="/almacen">← Volver a facturar</a>
+    </div>
+
+    <div id="avisoRapidos" class="mensaje ok" hidden></div>
+
+    <div class="rapidos-editor">
+      <div>
+        <h3 id="tituloForma">Nuevo botón</h3>
+        <form id="formRapido">
+          <input type="hidden" id="rapidoId" value="">
+          <div class="rejilla tres">
+            <label class="campo ancho" style="grid-column:1/2">Nombre del botón
+              <input type="text" id="rapidoEtiqueta" maxlength="40" required placeholder="Ej: Combo techo 3m">
+            </label>
+            <label class="campo">Color
+              <select id="rapidoColor">
+                <% colores.forEach(c => { %><option value="<%= c %>"><%= c %></option><% }) %>
+              </select>
+            </label>
+          </div>
+
+          <h4 style="margin:16px 0 8px">Qué carga este botón</h4>
+          <div class="rejilla tres">
+            <label class="campo ancho" style="grid-column:1/3;position:relative">Producto
+              <input type="text" id="rapidoBuscar" autocomplete="off" placeholder="Escribe para buscar y presiona Enter">
+              <ul id="rapidoSugerencias" class="sugerencias" hidden></ul>
+            </label>
+            <label class="campo">Cantidad
+              <input class="in n" type="number" id="rapidoCantidad" min="0.01" step="0.01" value="1">
+            </label>
+          </div>
+
+          <table class="tabla" style="margin-top:12px">
+            <thead><tr><th>Producto</th><th class="n">Cantidad</th><th class="n">Precio</th><th class="n">Suma</th><th></th></tr></thead>
+            <tbody id="rapidoItems"></tbody>
+            <tfoot><tr><td colspan="3">Total del botón</td><td class="n" id="rapidoTotal">$ 0</td><td></td></tr></tfoot>
+          </table>
+
+          <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn prim" type="submit">Guardar botón</button>
+            <button class="btn linea" type="button" id="rapidoCancelar" hidden>Cancelar</button>
+          </div>
+        </form>
+      </div>
+
+      <div>
+        <h3>Tus botones</h3>
+        <p class="ayuda">Así se verán en la pantalla de venta, en este mismo orden.</p>
+        <div class="rapidos-vista" id="vistaRapidos"></div>
+        <table class="tabla" style="margin-top:14px">
+          <thead><tr><th>Botón</th><th>Trae</th><th></th></tr></thead>
+          <tbody id="listaRapidos"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  window.RAPIDOS = {
+    botones: <%- JSON.stringify(botones).replace(/</g, '\\u003c') %>,
+    productos: <%- JSON.stringify(productos).replace(/</g, '\\u003c') %>
+  };
+</script>
+<script src="/js/rapidos_editor.js?v=<%= v %>"></script>
+</body>
+</html>

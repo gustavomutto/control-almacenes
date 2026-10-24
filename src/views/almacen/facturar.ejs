@@ -15,6 +15,30 @@
       <% } else { %>
         <div id="espera" class="espera"></div>
       <% } %>
+      <div class="origen-cot" id="origenCotizacion" hidden></div>
+
+      <% if (rapidos.length) { %>
+        <div class="rapidos" id="barraRapidos">
+          <span class="rapidos-titulo">Rápido</span>
+          <div class="rapidos-lista">
+            <% rapidos.forEach((b, i) => { %>
+              <button type="button" class="rapido c-<%= b.color %>" data-rapido="<%= b.id %>"
+                      title="<%= b.resumen %>">
+                <b><%= b.etiqueta %></b>
+                <% if (i < 9) { %><small>Alt+<%= i + 1 %></small><% } %>
+              </button>
+            <% }) %>
+          </div>
+          <span class="rapidos-aviso" id="rapidosAviso"></span>
+          <a class="rapidos-config" href="/almacen/rapidos">Configurar</a>
+        </div>
+      <% } else { %>
+        <p class="ayuda rapidos-vacio">
+          ¿Vendes siempre lo mismo? <a href="/almacen/rapidos">Arma tus botones de facturación rápida</a>
+          y cárgalo todo de un clic.
+        </p>
+      <% } %>
+
       <div class="buscador">
         <input id="buscar" type="text" autocomplete="off" spellcheck="false"
                placeholder="Buscar producto y presionar Enter" aria-label="Buscar producto">
@@ -73,10 +97,13 @@ window.APP = {
   numero: <%= proximoNumero %>,
   vendedor: <%- JSON.stringify(usuario.nombre) %>,
   tipo: 'factura',
-  endpoint: '/almacen/facturar'
+  endpoint: '/almacen/facturar',
+  rapidos: <%- JSON.stringify(rapidos).replace(/</g, '\\u003c') %>,
+  desdeCotizacion: <%- desdeCotizacion ? JSON.stringify(desdeCotizacion).replace(/</g, '\\u003c') : 'null' %>
 };
 </script>
 <script src="/js/espera.js?v=<%= v %>"></script>
 <script src="/js/pos.js?v=<%= v %>"></script>
+<script src="/js/rapidos.js?v=<%= v %>"></script>
 </body>
 </html>
