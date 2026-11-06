@@ -203,6 +203,27 @@ para borrarlo—, sale impreso en el cierre de caja (con la letra encogida si ha
 nunca se vaya a una segunda hoja) y la administración lo ve en su pantalla «Cajas», en las
 columnas **Contado** y **Diferencia**.
 
+## Ventas por producto, con cualquier rango de fechas
+
+El Reporte mensual cuenta por mes. Para un día, una semana o cualquier otro periodo está la
+pestaña **«Por producto»** (admin y jefa): se escoge **desde** y **hasta**, o un atajo (Hoy,
+Ayer, Esta semana, Semana pasada, Últimos 7 días, Este mes, Mes pasado, Últimos 30 días), la
+región o el almacén, y opcionalmente se busca un producto por nombre.
+
+- **Global:** cada producto vendido en ese rango con sus unidades, lo vendido, el costo, la
+  ganancia, en cuántas facturas y cuándo fue la última venta. Se ordena tocando el título de la
+  columna y se descarga en Excel.
+- **Individual:** tocando un producto se ve su historia en esas fechas: **cuándo se vendió**
+  (por día, semana o mes, incluidos los días en que no se vendió nada), **por sede**,
+  **factura por factura** (con cliente, quién vendió, precio y si fue con defecto), los
+  movimientos de inventario (entradas, traslados, ajustes) y cuánto hay hoy en cada sede.
+  También se descarga en Excel.
+
+«Vendido» reparte el descuento y el IVA de cada factura entre sus productos, así que la suma
+coincide con el Reporte mensual y con las Cajas. Las facturas anuladas no cuentan y un mismo
+producto en varias sedes suma junto. Desde «Hoy» y desde el Reporte mensual, cada material es
+un enlace directo a su historia de ese día o de ese mes.
+
 ## Cajas de todos los almacenes (administración)
 
 La pestaña **«Cajas»** solo aparece para quien administra (jefa y administrador); el personal
@@ -515,6 +536,7 @@ src/
   lib/arqueo.js                    conteo de billetes y monedas de la caja
   lib/rapidos.js                   botones de facturación rápida de cada sede
   lib/unificar.js                  juntar productos repetidos en el producto de verdad
+  lib/historial.js                 ventas por producto entre dos fechas cualquiera
   lib/cajas.js                     cajas de todos los almacenes (lo que entregan)
   lib/traslados.js                 mercancía que pasa de un almacén a otro
   lib/movimiento.js                material vendido, trasladado y recibido en el día

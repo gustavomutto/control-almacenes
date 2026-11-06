@@ -9,6 +9,7 @@ const { detectarInvertidos, repararInvertidos, repararCostos } = require('../lib
 const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados } = require('../lib/traslados');
 const { resumenCajas } = require('../lib/cajas');
 const { sugerirRepetidos, unificarProductos } = require('../lib/unificar');
+const historial = require('../lib/historial');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
 const router = express.Router();
@@ -276,6 +277,145 @@ router.get('/reporte', async (req, res) => {
     ),
     activo: 'reporte',
   });
+});
+
+// ======================= VENTAS POR PRODUCTO (cualquier rango de fechas) =======================
+// El Reporte mensual cuenta por mes. Aquí se escoge desde y hasta —un día, una semana, lo que
+// sea— y se ve qué se vendió de cada producto, de todas las sedes o de una; y al entrar a un
+// producto, su historia completa: día por día, sede por sede y factura por factura.
+
+async function alcanceSedes(req) {
+  const [almacenes, regiones] = await Promise.all([
+    pool.query(SQL_ALMACENES),
+    pool.query('SELECT * FROM regiones WHERE activo = true ORDER BY nombre'),
+  ]);
+  const venden = almacenes.rows.filter((a) => !a.es_bodega);
+  const almacenFiltro = req.query.almacen || 'todos';
+  const regionFiltro = req.query.region || 'todas';
+
+  let filtrados = venden;
+  let alcance = 'Todos los almacenes';
+  if (almacenFiltro !== 'todos') {
+    filtrados = venden.filter((a) => String(a.id) === String(almacenFiltro));
+    alcance = filtrados[0] ? filtrados[0].nombre : 'Almacén';
+  } else if (regionFiltro !== 'todas') {
+    filtrados = venden.filter((a) => String(a.region_id) === String(regionFiltro));
+    const r = regiones.rows.find((x) => String(x.id) === String(regionFiltro));
+    alcance = r ? 'Región ' + r.nombre : 'Región';
+  }
+  return {
+    almacenes: venden,
+    regiones: regiones.rows,
+    almacenFiltro,
+    regionFiltro,
+    ids: filtrados.map((a) => a.id),
+    alcance,
+  };
+}
+
+function consultaProductos(req, extra = {}) {
+  const hoy = hoyISO();
+  const rango = historial.leerRango(req.query, hoy);
+  return {
+    hoy,
+    ...rango,
+    rangoTexto:
+      rango.desde === rango.hasta
+        ? fechaTexto(rango.desde)
+        : `${fechaTexto(rango.desde)} al ${fechaTexto(rango.hasta)}`,
+    buscar: String(req.query.buscar || '').trim().slice(0, 80),
+    orden: ['unidades', 'vendido', 'ganancia', 'nombre'].includes(req.query.orden) ? req.query.orden : 'unidades',
+    ...extra,
+  };
+}
+
+// Arma la dirección conservando los filtros, cambiando solo lo que se pida.
+function enlaceProductos(base, actual, cambios = {}) {
+  const v = { ...actual, ...cambios };
+  const qs = new URLSearchParams();
+  for (const k of ['desde', 'hasta', 'almacen', 'region', 'buscar', 'orden', 'nombre', 'agrupar']) {
+    if (v[k] !== undefined && v[k] !== null && v[k] !== '' && v[k] !== 'todos' && v[k] !== 'todas') qs.set(k, v[k]);
+  }
+  const s = qs.toString();
+  return base + (s ? '?' + s : '');
+}
+
+router.get('/productos', async (req, res) => {
+  const sedes = await alcanceSedes(req);
+  const c = consultaProductos(req);
+  const datos = await historial.ventasPorProducto(pool, {
+    desde: c.desde,
+    hasta: c.hasta,
+    almacenes: sedes.ids,
+    buscar: c.buscar,
+    orden: c.orden,
+  });
+  const actual = { ...c, almacen: sedes.almacenFiltro, region: sedes.regionFiltro };
+  res.render('jefa/productos', {
+    ...sedes,
+    ...c,
+    ...datos,
+    atajos: historial.atajos(c.hoy),
+    enlace: (cambios) => enlaceProductos('/jefa/productos', actual, cambios),
+    enlaceProducto: (nombre) =>
+      enlaceProductos('/jefa/productos/ver', { ...actual, buscar: '', orden: '' }, { nombre }),
+    enlaceExcel: enlaceProductos('/jefa/productos/excel', actual),
+    activo: 'productos',
+  });
+});
+
+router.get('/productos/excel', async (req, res) => {
+  const sedes = await alcanceSedes(req);
+  const c = consultaProductos(req);
+  const datos = await historial.ventasPorProducto(pool, {
+    desde: c.desde,
+    hasta: c.hasta,
+    almacenes: sedes.ids,
+    buscar: c.buscar,
+    orden: c.orden,
+  });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="ventas_por_producto_${c.desde}_a_${c.hasta}.xlsx"`);
+  res.send(historial.ventasExcel(datos, { desde: c.desde, hasta: c.hasta, alcance: sedes.alcance }));
+});
+
+async function datosDetalle(req) {
+  const sedes = await alcanceSedes(req);
+  const c = consultaProductos(req);
+  const nombre = String(req.query.nombre || '').trim();
+  const agrupar = ['dia', 'semana', 'mes'].includes(req.query.agrupar)
+    ? req.query.agrupar
+    : historial.agrupacionPorDefecto(c.dias);
+  const det = nombre
+    ? await historial.detalleProducto(pool, { desde: c.desde, hasta: c.hasta, almacenes: sedes.ids, nombre, agrupar })
+    : null;
+  return { sedes, c: { ...c, agrupar }, nombre, det };
+}
+
+router.get('/productos/ver', async (req, res) => {
+  const { sedes, c, nombre, det } = await datosDetalle(req);
+  if (!nombre) return res.redirect('/jefa/productos');
+  const actual = { ...c, almacen: sedes.almacenFiltro, region: sedes.regionFiltro, nombre, buscar: '', orden: '' };
+  res.render('jefa/producto', {
+    ...sedes,
+    ...c,
+    nombre,
+    det,
+    atajos: historial.atajos(c.hoy),
+    enlace: (cambios) => enlaceProductos('/jefa/productos/ver', actual, cambios),
+    volver: enlaceProductos('/jefa/productos', { ...actual, nombre: '', agrupar: '' }),
+    enlaceExcel: enlaceProductos('/jefa/productos/ver/excel', actual),
+    activo: 'productos',
+  });
+});
+
+router.get('/productos/ver/excel', async (req, res) => {
+  const { c, nombre, det } = await datosDetalle(req);
+  if (!det) return res.redirect('/jefa/productos');
+  const archivo = nombre.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 40).toLowerCase();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${archivo}_${c.desde}_a_${c.hasta}.xlsx"`);
+  res.send(historial.detalleExcel(det, c));
 });
 
 // ======================= INFORME DE GASTOS =======================

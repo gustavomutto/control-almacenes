@@ -281,6 +281,16 @@
     formNuevo.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (ocupado) return;
+      // Freno a los productos repetidos: una unidad con defecto no es un producto nuevo.
+      if (/defect|da[ñn]ad|rayad|golpead|averiad|partid|\broto\b|\brota\b|saldo|imperfect/i.test(formNuevo.nombre.value)) {
+        const seguir = confirm(
+          'Parece que este producto es para vender una unidad con defecto.\n\n' +
+            'No hace falta crearlo: en Facturar agrega el producto normal, toca «defecto» en la línea ' +
+            'y ponle el precio rebajado. Así descuenta del inventario correcto y la ganancia sale bien.\n\n' +
+            '¿Crear este producto de todos modos?'
+        );
+        if (!seguir) return;
+      }
       const boton = formNuevo.querySelector('button[type="submit"]');
       const datos = {
         nombre: formNuevo.nombre.value,

@@ -1,0 +1,93 @@
+<%- include('../partials/head', { titulo: 'Ventas por producto' }) %>
+<%- include('../partials/barra', { usuario, activo: 'productos' }) %>
+<%
+  const titulos = { unidades: 'Unidades', vendido: 'Vendido', ganancia: 'Ganancia', nombre: 'Producto' };
+  function cabecera(clave, clase) {
+    const marca = orden === clave ? ' ▾' : '';
+    return `<th class="${clase || ''}"><a class="orden${orden === clave ? ' activo' : ''}" href="${enlace({ orden: clave })}">${titulos[clave]}${marca}</a></th>`;
+  }
+%>
+<main>
+  <div class="panel">
+    <div style="margin-bottom:12px">
+      <h2 style="margin-bottom:2px">Ventas por producto</h2>
+      <p class="ayuda" style="margin:0">
+        <b><%= rangoTexto %></b> · <%= alcance %><%= buscar ? ' · que digan «' + buscar + '»' : '' %>.
+        Escoge cualquier rango —un día, una semana, lo que necesites— y toca un producto para ver su historia completa.
+      </p>
+    </div>
+
+    <%- include('../partials/filtro_fechas', {
+      accion: '/jefa/productos', desde, hasta, hoy, regiones, almacenes, regionFiltro, almacenFiltro,
+      atajos, enlace, buscar, conBuscador: true, ocultos: orden !== 'unidades' ? { orden } : {}
+    }) %>
+
+    <div class="tarjetas">
+      <div class="tarjeta"><span>Productos distintos</span><strong><%= filas.length %></strong></div>
+      <div class="tarjeta"><span>Unidades vendidas</span><strong><%= fmtCant(totales.unidades) %></strong></div>
+      <div class="tarjeta venta"><span>Vendido</span><strong><%= fmt(totales.vendido) %></strong></div>
+      <div class="tarjeta margen"><span>Ganancia bruta</span><strong><%= fmt(totales.ganancia) %></strong></div>
+    </div>
+
+    <div class="fila-filtro" style="margin-bottom:8px">
+      <p class="ayuda" style="margin:0">Toca el título de una columna para ordenar por ella.</p>
+      <a class="btn linea mini" style="margin-left:auto" href="<%= enlaceExcel %>">Descargar en Excel</a>
+    </div>
+
+    <table class="tabla tabla-productos">
+      <thead>
+        <tr>
+          <%- cabecera('nombre') %>
+          <%- cabecera('unidades', 'n') %>
+          <%- cabecera('vendido', 'n') %>
+          <th class="n">Costo</th>
+          <%- cabecera('ganancia', 'n') %>
+          <th class="n">Facturas</th>
+          <th class="n">Última venta</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% filas.forEach(f => { %>
+          <tr>
+            <td>
+              <a href="<%= enlaceProducto(f.producto) %>"><%= f.producto %></a>
+              <% if (f.con_defecto) { %><small class="etiqueta"><%= fmtCant(f.con_defecto) %> con defecto</small><% } %>
+            </td>
+            <td class="n"><b><%= fmtCant(f.unidades) %></b> <small class="ayuda" style="margin:0"><%= f.unidad %></small></td>
+            <td class="n"><%= fmt(f.vendido) %></td>
+            <td class="n"><%= fmt(f.costo) %></td>
+            <td class="n<%= f.ganancia < 0 ? ' falta' : '' %>"><%= fmt(f.ganancia) %></td>
+            <td class="n"><%= f.facturas %></td>
+            <td class="n"><%= fechaISO(f.ultima_venta) %></td>
+          </tr>
+        <% }) %>
+        <% if (filas.length === 0) { %>
+          <tr><td colspan="7" class="vacio">
+            No se vendió nada<%= buscar ? ' que diga «' + buscar + '»' : '' %> en estas fechas.
+          </td></tr>
+        <% } %>
+      </tbody>
+      <% if (filas.length) { %>
+        <tfoot>
+          <tr>
+            <td>Total</td>
+            <td class="n"><%= fmtCant(totales.unidades) %></td>
+            <td class="n"><%= fmt(totales.vendido) %></td>
+            <td class="n"><%= fmt(totales.costo) %></td>
+            <td class="n"><%= fmt(totales.ganancia) %></td>
+            <td></td><td></td>
+          </tr>
+        </tfoot>
+      <% } %>
+    </table>
+
+    <p class="ayuda" style="margin-top:14px">
+      «Vendido» es la parte de cada factura que le corresponde al producto: si la factura tuvo
+      descuento o IVA, se reparte entre sus productos, así que el total coincide con el Reporte
+      mensual y con las Cajas. La ganancia usa el costo que tenía el producto el día que se vendió.
+      Las facturas anuladas no cuentan. Un mismo producto en varias sedes suma junto.
+    </p>
+  </div>
+</main>
+</body>
+</html>

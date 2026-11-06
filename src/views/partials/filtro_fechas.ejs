@@ -1,0 +1,40 @@
+<%#
+  Filtro de fechas y sedes para el historial de ventas por producto.
+  Recibe: accion, desde, hasta, hoy, regiones, almacenes, regionFiltro, almacenFiltro,
+          atajos, enlace (función), y opcionales: conBuscador + buscar (texto), ocultos ({nombre: valor}).
+%>
+<form method="get" action="<%= accion %>" class="filtro-fechas">
+  <% Object.entries(typeof ocultos === 'undefined' ? {} : ocultos).forEach(([k, v]) => { %>
+    <input type="hidden" name="<%= k %>" value="<%= v %>">
+  <% }) %>
+  <label class="campo">Desde <input type="date" name="desde" value="<%= desde %>" max="<%= hoy %>"></label>
+  <label class="campo">Hasta <input type="date" name="hasta" value="<%= hasta %>" max="<%= hoy %>"></label>
+  <label class="campo">Región
+    <select name="region">
+      <option value="todas" <%= regionFiltro === 'todas' ? 'selected' : '' %>>Todas</option>
+      <% regiones.forEach(r => { %>
+        <option value="<%= r.id %>" <%= String(regionFiltro) === String(r.id) ? 'selected' : '' %>><%= r.nombre %></option>
+      <% }) %>
+    </select>
+  </label>
+  <label class="campo">Almacén
+    <select name="almacen">
+      <option value="todos" <%= almacenFiltro === 'todos' ? 'selected' : '' %>>Todos</option>
+      <% almacenes.forEach(a => { %>
+        <option value="<%= a.id %>" <%= String(almacenFiltro) === String(a.id) ? 'selected' : '' %>><%= a.nombre %></option>
+      <% }) %>
+    </select>
+  </label>
+  <% if (typeof conBuscador !== 'undefined' && conBuscador) { %>
+    <label class="campo">Producto
+      <input type="search" name="buscar" value="<%= buscar %>" placeholder="Ej: teja, tubo 1/2" autocomplete="off">
+    </label>
+  <% } %>
+  <button class="btn prim" type="submit">Ver</button>
+</form>
+<div class="atajos-fechas">
+  <% atajos.forEach(a => { %>
+    <a class="atajo<%= a.desde === desde && a.hasta === hasta ? ' activo' : '' %>"
+       href="<%= enlace({ desde: a.desde, hasta: a.hasta, agrupar: '' }) %>"><%= a.nombre %></a>
+  <% }) %>
+</div>

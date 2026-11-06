@@ -9,6 +9,8 @@ html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--f);font-size:15px;line-height:1.4;font-variant-numeric:tabular-nums}
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--blue)}
+/* Un elemento con «hidden» se esconde aunque su clase traiga display propio. */
+[hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 
 .barra{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:20px;min-height:58px;padding:10px 20px;background:var(--ink);color:#fff;flex-wrap:wrap}
@@ -218,3 +220,79 @@ tr.anulada td{opacity:.55;text-decoration:line-through}
 
 /* El cobro rápido del historial cabe en una línea cuando hay pantalla. */
 @media (min-width:1150px){.pago-rapido{min-width:250px}}
+
+/* ---- Facturación rápida ---- */
+.rapidos{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 20px;
+  background:#F7F9FB;border-bottom:1px solid var(--line)}
+.rapidos-titulo{font-size:12px;font-weight:700;color:var(--steel);text-transform:uppercase;letter-spacing:.02em}
+.rapidos-lista{display:flex;gap:8px;flex-wrap:wrap;flex:1 1 320px;min-width:0}
+.rapidos-config{font-size:13px;font-weight:600;white-space:nowrap}
+.rapidos-aviso{font-size:13px;font-weight:600;color:var(--green);flex-basis:100%;order:9}
+.rapidos-aviso:empty{display:none}
+.rapidos-aviso.malo{color:var(--red)}
+.rapidos-vacio{max-width:none;padding:12px 20px;margin:0;border-bottom:1px solid var(--line);background:#F7F9FB}
+
+.rapido{display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;
+  border:1px solid transparent;border-radius:6px;padding:8px 12px;cursor:pointer;
+  font:inherit;line-height:1.15;transition:transform .08s ease,filter .12s ease}
+.rapido b{font-size:14px;font-weight:700}
+.rapido small{font-size:10px;opacity:.75;letter-spacing:.02em}
+.rapido:hover{filter:brightness(1.06)}
+.rapido:active,.rapido.usado{transform:scale(.96)}
+.rapido.usado{box-shadow:0 0 0 3px rgba(47,125,79,.35)}
+.rapido.apagado{opacity:.45}
+.rapido.c-azul{background:var(--blue);color:#fff}
+.rapido.c-verde{background:var(--green);color:#fff}
+.rapido.c-naranja{background:#C97A09;color:#fff}
+.rapido.c-morado{background:#5B4B9B;color:#fff}
+.rapido.c-rojo{background:var(--red);color:#fff}
+.rapido.c-gris{background:#4A5560;color:#fff}
+
+.rapidos-editor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.rapidos-vista{display:flex;gap:8px;flex-wrap:wrap;padding:12px;background:#F7F9FB;border-radius:6px;min-height:52px}
+.rapidos-editor .sugerencias{left:0;right:0;top:100%;margin-top:2px}
+@media (max-width:1000px){.rapidos-editor{grid-template-columns:1fr}}
+
+/* ---- Factura que sale de una cotización ---- */
+.origen-cot{padding:12px 20px;background:#EEF4FB;border-bottom:1px solid var(--line);font-size:14px}
+.origen-cot p{margin:0 0 6px}
+.origen-cot .origen-alerta{color:var(--red);font-weight:700}
+.facturada{display:inline-block;font-size:12px;font-weight:600;color:var(--green);margin-right:6px}
+.enlace-doc{font-size:12px}
+/* El botón amarillo en tamaño pequeño, para las tablas («Pasar a factura»). */
+.btn.cobrar.mini{padding:5px 10px;font-size:13px}
+
+/* ---- Vender una unidad con defecto ---- */
+.defecto-btn{margin-left:6px;border:1px dashed #C9A227;background:transparent;color:#8A5A00;
+  border-radius:10px;padding:1px 8px;font-size:11px;font-weight:600;cursor:pointer;vertical-align:middle;opacity:.75}
+.defecto-btn:hover{opacity:1;background:#FDF5E2}
+.defecto-marca{display:inline-block;margin-left:6px;border:0;background:#FDF5E2;color:#8A5A00;
+  border-radius:10px;padding:2px 9px;font-size:12px;font-weight:700;cursor:pointer;vertical-align:middle}
+.defecto-marca:hover{background:#FBE8C0}
+
+/* ---- Productos repetidos ---- */
+.grupo-repetidos{border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:14px}
+.grupo-real{margin-bottom:6px}
+.grupo-rep{padding:4px 0 4px 6px;white-space:normal}
+.grupo-rep small,.opciones-unificar small{color:var(--steel);font-weight:400}
+.opciones-unificar{margin:10px 0 12px;padding:10px 12px;background:#F7F9FB;border-radius:6px}
+.opciones-unificar .check{padding:4px 0;white-space:normal}
+.tabla-scroll{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.tabla-scroll thead th{position:sticky;top:0;background:#fff;z-index:1}
+.previo-unificar{border:2px solid var(--blue)}
+
+/* ---- Ventas por producto (cualquier rango de fechas) ---- */
+.filtro-fechas{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+.filtro-fechas .campo{margin-bottom:0}
+.atajos-fechas,.agrupar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.agrupar{margin-bottom:0}
+.atajo{display:inline-block;font-size:13px;font-weight:600;padding:4px 11px;border-radius:14px;
+  border:1px solid var(--line);background:#fff;color:var(--ink);text-decoration:none}
+.atajo:hover{border-color:var(--blue);color:var(--blue)}
+.atajo.activo{background:var(--ink);border-color:var(--ink);color:#fff}
+.tabla th a.orden{color:inherit;text-decoration:none}
+.tabla th a.orden:hover,.tabla th a.orden.activo{color:var(--blue)}
+.tabla tr.sin-venta td{color:var(--steel)}
+.existencias-hoy{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.existencias-hoy .rotulo{font-size:13px;font-weight:700;color:var(--steel)}
+.existencias-hoy .chip{background:#EEF1F4;color:var(--ink);font-weight:500}

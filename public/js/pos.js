@@ -11,6 +11,9 @@
   let items = [];
   let pagos = [{ metodo: A.metodos[0] || 'Efectivo', valor: null }];
   let enviando = false;
+  // Si esta venta sale de una cotización: { id, numero, fecha, ... }. Viaja con la venta
+  // aunque se deje en espera, para que la factura quede enlazada a su cotización.
+  let origen = null;
 
   // Ventas en espera (se conecta más abajo; así `pintar()` ya puede llamarlo sin romperse).
   let espera = { autoguardar() {}, alCobrar() {} };
@@ -65,7 +68,8 @@
   }
 
   function agregarProducto(producto, cantidad) {
-    const existente = items.find((i) => i.producto_id === producto.id);
+    // Las unidades con defecto van en su propia línea: no se juntan con las normales.
+    const existente = items.find((i) => i.producto_id === producto.id && !i.defecto);
     if (existente) existente.cantidad += cantidad;
     else
       items.push({
@@ -82,6 +86,20 @@
     marcada = -1;
     pintar();
   }
+
+  // Puerta de entrada para los botones de facturación rápida (public/js/rapidos.js).
+  // Devuelve el producto agregado, o null si ese producto ya no está en el catálogo.
+  window.POS = {
+    agregar(productoId, cantidad) {
+      const p = A.productos.find((x) => x.id === Number(productoId));
+      if (!p) return null;
+      agregarProducto(p, Number(cantidad) || 1);
+      return p;
+    },
+    enfocarBuscador() {
+      buscar.focus();
+    },
+  };
 
   buscar.addEventListener('input', () => {
     marcada = -1;
@@ -123,7 +141,14 @@
       .map((i, idx) => {
         const falta = i.stock && i.cantidad > i.existencias;
         return `<tr${falta ? ' class="sin-stock"' : ''}>
-          <td>${esc(i.descripcion)}${falta ? ` <small>(solo hay ${nfCant.format(i.existencias)})</small>` : ''}</td>
+          <td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${falta ? ` <small>(solo hay ${nfCant.format(i.existencias)})</small>` : ''}
+            ${
+              i.defecto
+                ? `<button type="button" class="defecto-marca" data-defecto="${idx}" title="Quitar la marca de defecto">Con defecto: ${esc(i.defecto)} ×</button>`
+                : i.producto_id
+                ? `<button type="button" class="defecto-btn" data-defecto="${idx}" title="Vender esta unidad con defecto, a menor precio">defecto</button>`
+                : ''
+            }</td>
           <td class="n"><input class="in n" type="number" min="0" step="0.01" value="${i.cantidad}" data-idx="${idx}" data-campo="cantidad"></td>
           <td class="n"><input class="in n" type="number" min="0" step="1" value="${i.precio}" data-idx="${idx}" data-campo="precio"></td>
           <td class="n">${pesos(i.cantidad * i.precio)}</td>
@@ -148,6 +173,61 @@
     }
     pintarTotales();
     pintarPreview();
+  });
+
+  // Vender una unidad con defecto: se marca la línea con el motivo y se le pone el precio
+  // rebajado. Sigue siendo el mismo producto: descuenta su inventario y lleva su costo real,
+  // así que no hace falta crear un producto aparte.
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-defecto]');
+    if (!b) return;
+    const idx = Number(b.dataset.defecto);
+    const it = items[idx];
+    if (!it) return;
+
+    if (it.defecto) {
+      if (!confirm('¿Quitarle la marca de defecto a ' + it.descripcion + '?')) return;
+      it.defecto = null;
+      // Si quedaron dos líneas normales del mismo producto, se vuelven a juntar.
+      const gemela = items.find((x, k) => k !== idx && x.producto_id === it.producto_id && !x.defecto);
+      if (gemela) {
+        gemela.cantidad += it.cantidad;
+        items.splice(idx, 1);
+      }
+      pintar();
+      return;
+    }
+
+    const motivo = prompt(
+      '¿Qué defecto tiene ' + it.descripcion + '?\n(por ejemplo: rayada, golpeada, sin empaque)\n\n' +
+        'Sale en la factura y la administración lo ve en sus reportes.'
+    );
+    if (motivo === null) return;
+    const texto = motivo.trim() || 'sin especificar';
+
+    // Si la línea tiene varias unidades, solo una lleva el defecto, salvo que digan otra cosa.
+    let cuantas = 1;
+    if (it.cantidad > 1) {
+      const r = prompt('¿Cuántas de las ' + nfCant.format(it.cantidad) + ' unidades tienen el defecto?', '1');
+      if (r === null) return;
+      cuantas = Math.min(Math.max(Number(String(r).replace(',', '.')) || 1, 0.01), it.cantidad);
+    }
+    let linea = it;
+    if (cuantas < it.cantidad) {
+      it.cantidad -= cuantas;
+      linea = { ...it, cantidad: cuantas };
+      items.splice(idx + 1, 0, linea);
+    }
+    linea.defecto = texto.slice(0, 80);
+    pintar();
+
+    // Directo al precio, que es lo que hay que cambiar ahora.
+    const fila = items.indexOf(linea);
+    const campo = document.querySelector('#itemsFactura input[data-campo="precio"][data-idx="' + fila + '"]');
+    if (campo) {
+      campo.focus();
+      campo.select();
+    }
   });
 
   document.addEventListener('click', (e) => {
@@ -243,7 +323,7 @@
     const filas =
       items
         .map(
-          (i) => `<tr><td>${esc(i.descripcion)}</td><td class="c">${nfCant.format(i.cantidad)}</td>
+          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td class="c">${nfCant.format(i.cantidad)}</td>
         <td class="r">${pesos(i.precio)}</td><td class="r">${pesos(i.cantidad * i.precio)}</td></tr>`
         )
         .join('') || '<tr><td colspan="4">&nbsp;</td></tr>';
@@ -317,7 +397,7 @@
     const filas =
       items
         .map(
-          (i) => `<tr><td>${esc(i.descripcion)}</td><td>${nfCant.format(i.cantidad)}</td>
+          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td>${nfCant.format(i.cantidad)}</td>
             <td>${pesos(i.precio)}</td><td>${pesos(i.cantidad * i.precio)}</td></tr>`
         )
         .join('') || '<tr><td colspan="4">&nbsp;</td></tr>';
@@ -383,7 +463,53 @@
     pintarPagos();
   }
 
+  // Franja que recuerda de qué cotización sale la venta, con lo que hay que saber.
+  function pintarOrigen() {
+    const caja = $('#origenCotizacion');
+    if (!caja) return;
+    if (!origen) {
+      caja.hidden = true;
+      caja.innerHTML = '';
+      return;
+    }
+    const partes = [
+      `Facturando la <b>cotización N° ${esc(origen.numero)}</b>${origen.fecha ? ' del ' + esc(origen.fecha) : ''}.
+       Se respetan los precios cotizados; puedes cambiar cantidades o precios antes de cobrar.`,
+    ];
+    if (origen.facturas && origen.facturas.length) {
+      partes.push(
+        `<span class="origen-alerta">Ojo: esta cotización ya se facturó en la N° ${origen.facturas
+          .map((f) => esc(f.numero))
+          .join(', ')}. Cóbrala solo si es otra venta.</span>`
+      );
+    }
+    if (origen.cambiosPrecio && origen.cambiosPrecio.length) {
+      partes.push(
+        'Cambiaron de precio desde que se cotizó: ' +
+          origen.cambiosPrecio
+            .map((c) => `${esc(c.descripcion)} (cotizado ${pesos(c.cotizado)}, hoy ${pesos(c.actual)})`)
+            .join('; ') +
+          '.'
+      );
+    }
+    if (origen.fueraDeCatalogo && origen.fueraDeCatalogo.length) {
+      partes.push('Ya no están en el catálogo: ' + origen.fueraDeCatalogo.map(esc).join(', ') + '.');
+    }
+    caja.innerHTML =
+      partes.map((t) => `<p>${t}</p>`).join('') +
+      '<button type="button" class="btn linea mini" id="soltarCotizacion">Soltar la cotización</button>';
+    caja.hidden = false;
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#soltarCotizacion')) return;
+    if (!confirm('¿Cobrar esto como una venta normal, sin enlazarla a la cotización?')) return;
+    origen = null;
+    pintar();
+  });
+
   function pintar() {
+    pintarOrigen();
     pintarItems();
     pintarTotales();
     pintarPreview();
@@ -403,6 +529,7 @@
         cliente: $('#fCliente').value,
         descuento: $('#fDescuento').value,
         iva: $('#fIva').checked,
+        origen,
       },
     };
   }
@@ -414,10 +541,12 @@
     $('#fCliente').value = d.cliente || '';
     $('#fDescuento').value = d.descuento || '';
     $('#fIva').checked = Boolean(d.iva);
+    origen = d.origen || null;
     pintar();
   }
 
   function limpiarVenta() {
+    origen = null;
     items = [];
     pagos = [{ metodo: A.metodos[0] || 'Efectivo', valor: null }];
     $('#fCliente').value = '';
@@ -446,12 +575,15 @@
     const t = totales();
     const cuerpo = {
       documento_id: A.editando ? A.editando.id : undefined,
+      cotizacion_id: !A.editando && origen ? origen.id : undefined,
       cliente: $('#fCliente').value,
       descuento: Number($('#fDescuento').value) || 0,
       iva: $('#fIva').checked,
       items: items.map((i) => ({
         producto_id: i.producto_id,
         descripcion: i.descripcion,
+        detalle: i.detalle || null,
+        defecto: i.defecto || null,
         cantidad: i.cantidad,
         precio_unit: i.precio,
       })),
@@ -545,6 +677,40 @@
       limpiar: limpiarVenta,
       foco: () => buscar.focus(),
     });
+  }
+
+  // Viene de «Pasar a factura»: la cotización entra como una venta nueva. Lo que hubiera en
+  // pantalla queda en espera, y la dirección vuelve a /almacen para que recargar la página
+  // no la cargue otra vez.
+  if (!A.editando && A.desdeCotizacion) {
+    const c = A.desdeCotizacion;
+    const datos = {
+      items: c.items,
+      pagos: [{ metodo: A.metodos[0] || 'Efectivo', valor: null }],
+      cliente: c.cliente,
+      descuento: c.descuento || '',
+      iva: c.iva,
+      origen: {
+        id: c.id,
+        numero: c.numero,
+        fecha: c.fecha,
+        facturas: c.facturas,
+        cambiosPrecio: c.cambiosPrecio,
+        fueraDeCatalogo: c.fueraDeCatalogo,
+      },
+    };
+    const texto = `Cotización N° ${c.numero} lista para cobrar.`;
+    if (origen && origen.id === c.id) {
+      // Ya estaba abierta (por ejemplo, le dieron dos veces al botón): no se duplica.
+      if (espera.avisar) espera.avisar('Esa cotización ya está abierta aquí.');
+    } else if (espera.cargarNueva) {
+      espera.cargarNueva(datos, texto).then(() => buscar.focus());
+    } else {
+      cargarEstado(datos);
+    }
+    try {
+      history.replaceState(null, '', '/almacen');
+    } catch (err) {}
   }
 
   pintar();

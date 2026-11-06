@@ -220,6 +220,22 @@ window.Espera = (function () {
     // Al cerrar la pestaña se guarda de una vez, sin esperar al temporizador.
     window.addEventListener('beforeunload', guardarLocal);
 
+    // Abre una venta nueva que ya trae contenido (por ejemplo, una cotización que se va a
+    // cobrar). Si había algo en pantalla, primero queda en espera: nunca se pierde nada.
+    async function cargarNueva(datos, texto) {
+      const actual = cfg.estado();
+      let aparte = null;
+      if (actual && actual.lineas) {
+        aparte = await guardarEnEspera();
+        if (aparte === false) return false;
+      }
+      cfg.cargar(datos);
+      guardarLocal();
+      await refrescar();
+      avisar(aparte ? `${texto} Lo que tenías (${aparte}) quedó en espera.` : texto);
+      return true;
+    }
+
     function alCobrar() {
       cerrado = true;
       limpiarLocal();
@@ -229,7 +245,7 @@ window.Espera = (function () {
     recuperarLocal();
     refrescar();
 
-    return { autoguardar, alCobrar, refrescar, nueva };
+    return { autoguardar, alCobrar, refrescar, nueva, cargarNueva, avisar };
   }
 
   return { init };

@@ -1,0 +1,159 @@
+<%- include('../partials/head', { titulo: nombre + ' — historial' }) %>
+<%- include('../partials/barra', { usuario, activo: 'productos' }) %>
+<%
+  const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const MESES_LARGO = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  function fecha(d) {
+    const iso = fechaISO(d);
+    const [a, m, dia] = iso.split('-').map(Number);
+    return { a, m, dia, sem: new Date(Date.UTC(a, m - 1, dia, 12)).getUTCDay() };
+  }
+  function periodoTexto(d) {
+    const f = fecha(d);
+    if (agrupar === 'mes') return `${MESES_LARGO[f.m - 1]} ${f.a}`;
+    if (agrupar === 'semana') return `Semana del ${f.dia} ${MESES[f.m - 1]} ${f.a}`;
+    return `${DIAS[f.sem]} ${f.dia} ${MESES[f.m - 1]} ${f.a}`;
+  }
+  const r = det.resumen;
+  const TIPOS = { entrada: 'Entradas de mercancía', venta: 'Salidas por venta', ajuste: 'Ajustes',
+                  anulacion: 'Devueltas por facturas anuladas', traslado: 'Traslados (salen − entran)' };
+  const conVentas = det.porPeriodo.filter(p => p.unidades > 0).length;
+%>
+<main>
+  <div class="panel">
+    <p style="margin:0 0 6px"><a href="<%= volver %>">← Todos los productos</a></p>
+    <h2 style="margin-bottom:2px"><%= nombre %></h2>
+    <p class="ayuda" style="margin:0 0 12px"><b><%= rangoTexto %></b> · <%= alcance %></p>
+
+    <%- include('../partials/filtro_fechas', {
+      accion: '/jefa/productos/ver', desde, hasta, hoy, regiones, almacenes, regionFiltro, almacenFiltro,
+      atajos, enlace, ocultos: { nombre }
+    }) %>
+
+    <div class="tarjetas">
+      <div class="tarjeta"><span>Unidades vendidas</span><strong><%= fmtCant(r.unidades) %></strong></div>
+      <div class="tarjeta venta"><span>Vendido</span><strong><%= fmt(r.vendido) %></strong></div>
+      <div class="tarjeta margen"><span>Ganancia bruta</span><strong><%= fmt(r.ganancia) %></strong></div>
+      <div class="tarjeta"><span>Facturas</span><strong><%= r.facturas %></strong></div>
+    </div>
+
+    <% if (r.unidades > 0) { %>
+      <p class="ayuda">
+        Se vendió en <b><%= conVentas %></b> de <%= det.porPeriodo.length %>
+        <%= agrupar === 'dia' ? 'días' : agrupar === 'semana' ? 'semanas' : 'meses' %>.
+        Primera venta del rango: <%= fechaISO(r.primera) %>; última: <%= fechaISO(r.ultima) %>.
+        Precio cobrado: <%= r.precioMin === r.precioMax ? fmt(r.precioMin) : 'de ' + fmt(r.precioMin) + ' a ' + fmt(r.precioMax) %>.
+        <% if (r.con_defecto) { %><b><%= fmtCant(r.con_defecto) %></b> unidad(es) se vendieron con defecto.<% } %>
+      </p>
+    <% } else { %>
+      <p class="ayuda">No se vendió nada de este producto en estas fechas.</p>
+    <% } %>
+
+    <% if (det.existencias.length) { %>
+      <div class="existencias-hoy">
+        <span class="rotulo">Hay hoy:</span>
+        <% det.existencias.forEach(e => { %>
+          <span class="chip"><%= e.sede %>: <b><%= e.controla_stock ? fmtCant(e.existencias) : 'sin control' %></b><%= e.activo ? '' : ' (quitado)' %></span>
+        <% }) %>
+      </div>
+    <% } %>
+  </div>
+
+  <div class="panel">
+    <div class="fila-filtro" style="margin-bottom:8px">
+      <h3 style="margin:0">Cuándo se vendió</h3>
+      <div class="agrupar" style="margin-left:auto">
+        <% [['dia', 'Por día'], ['semana', 'Por semana'], ['mes', 'Por mes']].forEach(([k, t]) => { %>
+          <a class="atajo<%= agrupar === k ? ' activo' : '' %>" href="<%= enlace({ agrupar: k }) %>"><%= t %></a>
+        <% }) %>
+      </div>
+      <a class="btn linea mini" href="<%= enlaceExcel %>">Descargar en Excel</a>
+    </div>
+    <table class="tabla">
+      <thead><tr><th><%= agrupar === 'dia' ? 'Día' : agrupar === 'semana' ? 'Semana' : 'Mes' %></th><th class="n">Unidades</th><th class="n">Vendido</th><th class="n">Facturas</th></tr></thead>
+      <tbody>
+        <% det.porPeriodo.forEach(p => { %>
+          <tr<%= p.unidades === 0 ? ' class="sin-venta"' : '' %>>
+            <td><%= periodoTexto(p.periodo) %></td>
+            <td class="n"><%= p.unidades ? fmtCant(p.unidades) : '—' %></td>
+            <td class="n"><%= p.vendido ? fmt(p.vendido) : '—' %></td>
+            <td class="n"><%= p.facturas || '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+      <tfoot><tr><td>Total</td><td class="n"><%= fmtCant(r.unidades) %></td><td class="n"><%= fmt(r.vendido) %></td><td class="n"><%= r.facturas %></td></tr></tfoot>
+    </table>
+  </div>
+
+  <% if (det.porSede.length > 1 || (almacenFiltro === 'todos' && det.porSede.length)) { %>
+    <div class="panel">
+      <h3>Por sede</h3>
+      <table class="tabla">
+        <thead><tr><th>Sede</th><th class="n">Unidades</th><th class="n">Vendido</th><th class="n">Ganancia</th><th class="n">Facturas</th></tr></thead>
+        <tbody>
+          <% det.porSede.forEach(s => { %>
+            <tr>
+              <td><a href="<%= enlace({ almacen: s.id, region: '' }) %>"><%= s.sede %></a></td>
+              <td class="n"><%= fmtCant(s.unidades) %></td>
+              <td class="n"><%= fmt(s.vendido) %></td>
+              <td class="n"><%= fmt(s.ganancia) %></td>
+              <td class="n"><%= s.facturas %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+
+  <% if (det.movimientos.length) { %>
+    <div class="panel">
+      <h3>Movimientos de inventario en estas fechas</h3>
+      <table class="tabla">
+        <thead><tr><th>Qué pasó</th><th class="n">Veces</th><th class="n">Unidades</th></tr></thead>
+        <tbody>
+          <% det.movimientos.forEach(m => { %>
+            <tr>
+              <td><%= TIPOS[m.tipo] || m.tipo %></td>
+              <td class="n"><%= m.veces %></td>
+              <td class="n"><%= m.cantidad > 0 ? '+' : '' %><%= fmtCant(m.cantidad) %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+
+  <div class="panel">
+    <h3>Factura por factura</h3>
+    <table class="tabla">
+      <thead>
+        <tr><th>Fecha</th><th>Sede</th><th>N°</th><th>Cliente</th><th>Vendió</th>
+            <th class="n">Cant.</th><th class="n">Precio</th><th class="n">Total línea</th></tr>
+      </thead>
+      <tbody>
+        <% det.facturas.forEach(f => { %>
+          <tr>
+            <td><%= fechaISO(f.fecha) %></td>
+            <td><%= f.sede %></td>
+            <td><%= f.numero %></td>
+            <td>
+              <%= f.cliente || 'Consumidor final' %>
+              <% if (f.defecto) { %><small class="etiqueta">con defecto: <%= f.defecto %></small><% } %>
+            </td>
+            <td><%= f.vendedor || '—' %></td>
+            <td class="n"><%= fmtCant(f.cantidad) %></td>
+            <td class="n"><%= fmt(f.precio_unit) %></td>
+            <td class="n"><%= fmt(f.total) %></td>
+          </tr>
+        <% }) %>
+        <% if (det.facturas.length === 0) { %><tr><td colspan="8" class="vacio">Sin facturas en estas fechas.</td></tr><% } %>
+      </tbody>
+    </table>
+    <% if (det.facturas.length === 500) { %>
+      <p class="ayuda" style="margin-top:10px">Se muestran las 500 más recientes; el Excel también trae esas 500. Acorta el rango para ver el resto.</p>
+    <% } %>
+  </div>
+</main>
+</body>
+</html>

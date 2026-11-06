@@ -64,8 +64,17 @@
     <table class="tabla">
       <thead><tr><th>Material</th><th class="n">Cantidad vendida</th></tr></thead>
       <tbody>
+        <%
+          const [anio, numMes] = mes.split('-').map(Number);
+          const finMes = new Date(Date.UTC(anio, numMes, 0)).toISOString().slice(0, 10);
+          const filtroSede = (almacenFiltro !== 'todos' ? '&almacen=' + almacenFiltro : '') +
+                             (regionFiltro !== 'todas' ? '&region=' + regionFiltro : '');
+        %>
         <% unidadesMaterial.forEach(u => { %>
-          <tr><td><%= u.material %></td><td class="n"><%= fmtCant(u.cantidad) %></td></tr>
+          <tr>
+            <td><a href="/jefa/productos/ver?nombre=<%= encodeURIComponent(u.material) %>&desde=<%= mes %>-01&hasta=<%= finMes %><%= filtroSede %>"><%= u.material %></a></td>
+            <td class="n"><%= fmtCant(u.cantidad) %></td>
+          </tr>
         <% }) %>
         <% if (unidadesMaterial.length === 0) { %><tr><td colspan="2" class="vacio">Sin ventas registradas este mes.</td></tr><% } %>
       </tbody>

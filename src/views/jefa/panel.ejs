@@ -65,14 +65,17 @@
   </div>
 
   <div class="panel">
-    <h3>Mercancía vendida hoy, por unidad</h3>
+    <div class="fila-filtro" style="margin-bottom:8px">
+      <h3 style="margin:0">Mercancía vendida hoy, por unidad</h3>
+      <a style="margin-left:auto" href="/jefa/productos?desde=<%= fecha %>&hasta=<%= fecha %>">Ver por producto, con cualquier rango de fechas →</a>
+    </div>
     <table class="tabla">
       <thead><tr><th>Almacén</th><th>Material</th><th class="n">Cantidad</th><th class="n">Vendido</th></tr></thead>
       <tbody>
         <% unidadesHoy.forEach(u => { %>
           <tr>
             <td><span class="chip almacen"><%= u.almacen_nombre %></span></td>
-            <td><%= u.material %></td>
+            <td><a href="/jefa/productos/ver?nombre=<%= encodeURIComponent(u.material) %>&desde=<%= fecha %>&hasta=<%= fecha %>&almacen=<%= u.almacen_id %>"><%= u.material %></a></td>
             <td class="n"><%= fmtCant(u.cantidad) %></td>
             <td class="n"><%= fmt(u.venta) %></td>
           </tr>
