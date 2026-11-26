@@ -1,0 +1,130 @@
+<%- include('../partials/inv_cabecera', { titulo: 'Movimientos de inventario', activo }) %>
+<%
+  const signo = (n) => (n > 0 ? '+' : '') + fmtCant(n);
+  const CLASES = { '': 'Todos', entrada: 'Entradas', venta: 'Ventas', devolucion: 'Devoluciones por facturas', traslado: 'Traslados', salida: 'Salidas', ajuste: 'Ajustes y conteos' };
+%>
+<main>
+  <div class="panel">
+    <div style="margin-bottom:12px">
+      <h2 style="margin-bottom:2px">Qué entró y qué salió</h2>
+      <p class="ayuda" style="margin:0"><b><%= rangoTexto %></b> · <%= sel.nombre %>.</p>
+    </div>
+
+    <form method="get" action="/inventario/movimientos" class="filtro-fechas">
+      <input type="hidden" name="vista" value="<%= vista %>">
+      <label class="campo">Desde <input type="date" name="desde" value="<%= desde %>" max="<%= hoy %>"></label>
+      <label class="campo">Hasta <input type="date" name="hasta" value="<%= hasta %>" max="<%= hoy %>"></label>
+      <% if (sedes.length > 1) { %>
+        <label class="campo">Almacén
+          <select name="almacen">
+            <option value="todos" <%= sel.elegido === 'todos' ? 'selected' : '' %>>Todos</option>
+            <% sedes.forEach(s => { %>
+              <option value="<%= s.id %>" <%= sel.elegido === String(s.id) ? 'selected' : '' %>><%= s.nombre %><%= s.es_bodega ? ' (bodega)' : '' %></option>
+            <% }) %>
+          </select>
+        </label>
+      <% } %>
+      <label class="campo">Producto <input type="search" name="buscar" value="<%= buscar %>" placeholder="Ej: tubo" autocomplete="off"></label>
+      <% if (vista === 'detalle') { %>
+        <label class="campo">Qué
+          <select name="clase">
+            <% Object.entries(CLASES).forEach(([k, t]) => { %>
+              <option value="<%= k %>" <%= clase === k ? 'selected' : '' %>><%= t %></option>
+            <% }) %>
+          </select>
+        </label>
+      <% } %>
+      <button class="btn prim" type="submit">Ver</button>
+    </form>
+    <div class="atajos-fechas">
+      <% atajos.forEach(a => { %>
+        <a class="atajo<%= a.desde === desde && a.hasta === hasta ? ' activo' : '' %>" href="<%= enlace({ desde: a.desde, hasta: a.hasta }) %>"><%= a.nombre %></a>
+      <% }) %>
+    </div>
+
+    <div class="fila-filtro" style="margin-bottom:10px">
+      <div class="agrupar">
+        <a class="atajo<%= vista === 'resumen' ? ' activo' : '' %>" href="<%= enlace({ vista: 'resumen', clase: '' }) %>">Resumen por producto</a>
+        <a class="atajo<%= vista === 'detalle' ? ' activo' : '' %>" href="<%= enlace({ vista: 'detalle' }) %>">Movimiento por movimiento</a>
+      </div>
+      <a class="btn linea mini" style="margin-left:auto" href="<%= enlaceExcel %>">Descargar en Excel</a>
+    </div>
+
+    <% if (vista === 'resumen') { %>
+      <div class="tarjetas">
+        <div class="tarjeta margen"><span>Entradas</span><strong><%= fmtCant(resumen.totales.entradas) %></strong></div>
+        <div class="tarjeta"><span>Vendido</span><strong><%= fmtCant(resumen.totales.vendido) %></strong></div>
+        <div class="tarjeta"><span>Traslados recibidos / enviados</span><strong><%= fmtCant(resumen.totales.traslados_entran) %> / <%= fmtCant(resumen.totales.enviado) %></strong></div>
+        <div class="tarjeta gastos"><span>Salidas (daños, consumo…)</span><strong><%= fmtCant(resumen.totales.salido) %></strong></div>
+      </div>
+      <div class="tabla-scroll-x">
+        <table class="tabla tabla-kardex">
+          <thead>
+            <tr>
+              <% if (sel.elegido === 'todos') { %><th>Almacén</th><% } %>
+              <th>Producto</th>
+              <th class="n">Había al empezar</th>
+              <th class="n">Entradas</th>
+              <th class="n">Traslados recibidos</th>
+              <th class="n">Vendido</th>
+              <th class="n">Traslados enviados</th>
+              <th class="n">Salidas</th>
+              <th class="n">Ajustes</th>
+              <th class="n">Quedó</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% resumen.filas.forEach(f => { %>
+              <tr>
+                <% if (sel.elegido === 'todos') { %><td><%= f.almacen %></td><% } %>
+                <td><a href="<%= enlaceKardex(f.id) %>"><%= f.nombre %></a> <small class="ayuda" style="margin:0"><%= f.unidad %></small></td>
+                <td class="n"><%= fmtCant(f.saldo_inicial) %></td>
+                <td class="n entra"><%= f.entradas ? '+' + fmtCant(f.entradas) : '—' %></td>
+                <td class="n entra"><%= f.traslados_entran ? '+' + fmtCant(f.traslados_entran) : '—' %></td>
+                <td class="n sale"><%= f.vendido ? '−' + fmtCant(f.vendido) : '—' %></td>
+                <td class="n sale"><%= f.enviado ? '−' + fmtCant(f.enviado) : '—' %></td>
+                <td class="n sale"><%= f.salido ? '−' + fmtCant(f.salido) : '—' %></td>
+                <td class="n"><%= f.ajustes ? signo(f.ajustes) : '—' %></td>
+                <td class="n"><b class="<%= f.saldo_final < 0 ? 'falta' : '' %>"><%= fmtCant(f.saldo_final) %></b></td>
+              </tr>
+            <% }) %>
+            <% if (resumen.filas.length === 0) { %>
+              <tr><td colspan="10" class="vacio">Ningún producto se movió en estas fechas.</td></tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+      <p class="ayuda" style="margin-top:12px">
+        Cada fila cuadra sola: lo que había al empezar, más lo que entró, menos lo que salió, es lo que quedó.
+        «Vendido» ya descuenta lo que volvió por facturas anuladas o corregidas. Toca un producto para ver su kardex.
+      </p>
+    <% } else { %>
+      <p class="ayuda"><%= detalle.length %> movimiento(s)<%= detalle.length === 3000 ? ' (se muestran los 3.000 más recientes; acorta las fechas para ver el resto)' : '' %>.</p>
+      <div class="tabla-scroll-x">
+        <table class="tabla tabla-kardex">
+          <thead>
+            <tr><th>Cuándo</th><% if (sel.elegido === 'todos') { %><th>Almacén</th><% } %><th>Producto</th><th>Qué pasó</th><th>Referencia</th><th class="n">Cantidad</th><th>Quién</th></tr>
+          </thead>
+          <tbody>
+            <% detalle.forEach(m => { %>
+              <tr>
+                <td class="ayuda" style="margin:0;white-space:nowrap"><%= fechaHora(m.creado_en) %></td>
+                <% if (sel.elegido === 'todos') { %><td><%= m.almacen %></td><% } %>
+                <td><a href="<%= enlaceKardex(m.producto_id) %>"><%= m.producto %></a></td>
+                <td><span class="clase-mov <%= m.clase %>"><%= m.que %></span></td>
+                <td><%= m.ref %></td>
+                <td class="n <%= m.cantidad > 0 ? 'entra' : 'sale' %>"><b><%= signo(m.cantidad) %></b></td>
+                <td><%= m.quien || '—' %></td>
+              </tr>
+            <% }) %>
+            <% if (detalle.length === 0) { %>
+              <tr><td colspan="7" class="vacio">No hubo movimientos con ese filtro.</td></tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+  </div>
+</main>
+</body>
+</html>

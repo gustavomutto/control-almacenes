@@ -296,3 +296,34 @@ tr.anulada td{opacity:.55;text-decoration:line-through}
 .existencias-hoy{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
 .existencias-hoy .rotulo{font-size:13px;font-weight:700;color:var(--steel)}
 .existencias-hoy .chip{background:#EEF1F4;color:var(--ink);font-weight:500}
+.resumen-sedes tr.actual td{background:#EEF4FB}
+
+/* ---- Inventario (sin dinero) ---- */
+.inv-tabs{display:flex;gap:4px;flex-wrap:wrap;max-width:1180px;margin:14px auto 0;padding:0 20px}
+.inv-tabs a{font-size:13px;font-weight:700;color:var(--steel);text-decoration:none;padding:7px 12px;border-radius:6px;background:#fff;border:1px solid var(--line)}
+.inv-tabs a.activo,.inv-tabs a:hover{color:#fff;background:var(--ink);border-color:var(--ink)}
+.tabla-scroll-x{overflow-x:auto}
+.tabla-kardex td{white-space:normal}
+.tabla td.entra,.cuadre-kardex .entra strong{color:var(--green)}
+.tabla td.sale,.cuadre-kardex .sale strong{color:var(--red)}
+.tabla td.suave{color:var(--steel)}
+.clase-mov{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;background:#EEF1F4;color:var(--ink);white-space:nowrap}
+.clase-mov.entrada,.clase-mov.traslado_entra,.clase-mov.devolucion{background:#E4F3EA;color:var(--green)}
+.clase-mov.venta{background:var(--blue-soft);color:var(--blue)}
+.clase-mov.salida,.clase-mov.traslado_sale{background:#FDECEA;color:var(--red)}
+.clase-mov.ajuste{background:#FDF0D2;color:#6B4700}
+.cuadre-kardex{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin-top:6px}
+.cuadre-kardex div{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:#fff}
+.cuadre-kardex span{display:block;font-size:11px;font-weight:700;text-transform:uppercase;color:var(--steel);letter-spacing:.02em}
+.cuadre-kardex strong{font-size:22px}
+.cuadre-kardex .final{background:var(--ink);border-color:var(--ink)}
+.cuadre-kardex .final span,.cuadre-kardex .final strong{color:#fff}
+.tabla tr.saldo-fila td{background:#F7F9FB;font-weight:700}
+.tabla-conteo tr.contado td{background:#FBFDFF}
+.firmas-inv{display:none}
+@media print{
+  .barra,.inv-tabs,.no-print{display:none!important}
+  .documento-inv{border:0;box-shadow:none}
+  .firmas-inv{display:grid;grid-template-columns:1fr 1fr;gap:60px;margin-top:60px}
+  .firmas-inv div{border-top:1px solid #333;text-align:center;padding-top:6px;font-size:12px}
+}

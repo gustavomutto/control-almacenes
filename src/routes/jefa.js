@@ -9,6 +9,7 @@ const { detectarInvertidos, repararInvertidos, repararCostos } = require('../lib
 const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados } = require('../lib/traslados');
 const { resumenCajas } = require('../lib/cajas');
 const { sugerirRepetidos, unificarProductos } = require('../lib/unificar');
+const { contarRepetidos } = require('../lib/productos');
 const historial = require('../lib/historial');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
@@ -565,6 +566,14 @@ function datosUnificar(req) {
     recalcularCosto: req.body.recalcular_costo === '1',
     marcarDefecto: req.body.marcar_defecto === '1',
     descontarInventario: req.body.descontar === '1',
+    // Mismo nombre escrito distinto: las existencias se juntan (o se ponen las contadas).
+    sumarExistencias: req.body.sumar === '1',
+    // Si son el mismo producto escrito distinto, no fueron ventas con defecto.
+    ...(req.body.sumar === '1' ? { marcarDefecto: false } : {}),
+    existenciasFinal:
+      req.body.existencias_final === undefined || req.body.existencias_final === ''
+        ? null
+        : Number(req.body.existencias_final),
   };
 }
 
@@ -572,7 +581,16 @@ async function pantallaRepetidos(req, res, extra = {}) {
   const almacenes = (await pool.query(SQL_ALMACENES)).rows.filter((a) => a.activo);
   const elegido = Number(req.query.almacen || req.body.almacen_id) || (almacenes[0] && almacenes[0].id) || null;
   const almacen = almacenes.find((a) => a.id === elegido) || null;
-  const datos = almacen ? await sugerirRepetidos(pool, almacen.id) : { productos: [], sugerencias: [] };
+  const [datos, conteo] = await Promise.all([
+    almacen ? sugerirRepetidos(pool, almacen.id) : { productos: [], mismoNombre: [], sugerencias: [] },
+    contarRepetidos(pool),
+  ]);
+  // Resumen de todas las sedes, para saber de una dónde hay repetidos.
+  const resumenSedes = almacenes.map((a) => ({
+    almacen: a,
+    grupos: conteo.get(a.id) ? conteo.get(a.id).grupos : 0,
+    productos: conteo.get(a.id) ? conteo.get(a.id).productos : 0,
+  }));
   const { rows: historial } = almacen
     ? await pool.query(
         `SELECT u.*, p.nombre AS producto_nombre, us.nombre AS quien
@@ -588,7 +606,9 @@ async function pantallaRepetidos(req, res, extra = {}) {
     almacenes,
     almacen,
     productos: datos.productos,
+    mismoNombre: datos.mismoNombre,
     sugerencias: datos.sugerencias,
+    resumenSedes,
     historial,
     previo: null,
     mensaje: req.query.ok || null,
@@ -986,6 +1006,7 @@ router.post('/importar/aplicar', async (req, res) => {
 
   try {
     const { creados, actualizados } = await aplicarInventario(pool, {
+      usuarioId: req.session.usuario.id,
       almacenId,
       filas,
       modo: req.body.modo_existencias,
@@ -1125,7 +1146,8 @@ router.post('/admin/usuarios', soloAdmin, async (req, res) => {
   try {
     await pool.query(
       `INSERT INTO usuarios (almacen_id, usuario, password_hash, nombre, rol) VALUES ($1,$2,$3,$4,$5)`,
-      [rol === 'almacen' ? almacen_id : null, limpio, hash, nombre.trim(), rol]
+      // Inventario puede tener un almacén (solo ve ese) o ninguno (ve todos).
+      [rol === 'almacen' || (rol === 'inventario' && almacen_id) ? almacen_id : null, limpio, hash, nombre.trim(), rol]
     );
   } catch (err) {
     return res.redirect('/jefa/admin?error=' + encodeURIComponent('Ese nombre de usuario ya existe.'));
@@ -1154,8 +1176,14 @@ router.post('/admin/usuarios/:id/editar', soloAdmin, async (req, res) => {
   const { rows } = await pool.query('SELECT rol, almacen_id FROM usuarios WHERE id = $1', [req.params.id]);
   if (rows.length === 0) return res.redirect('/jefa/admin?error=' + encodeURIComponent('Usuario no encontrado.'));
 
-  // Solo el personal de almacén tiene almacén; jefa y admin no.
-  const nuevoAlmacen = rows[0].rol === 'almacen' ? almacen_id || rows[0].almacen_id : null;
+  // El personal de almacén siempre tiene almacén; inventario puede tener uno o ninguno (todos);
+  // jefa y admin no.
+  const nuevoAlmacen =
+    rows[0].rol === 'almacen'
+      ? almacen_id || rows[0].almacen_id
+      : rows[0].rol === 'inventario'
+      ? almacen_id || null
+      : null;
 
   try {
     await pool.query('UPDATE usuarios SET usuario = $1, nombre = $2, almacen_id = $3, papel = $4 WHERE id = $5', [

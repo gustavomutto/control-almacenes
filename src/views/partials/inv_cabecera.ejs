@@ -1,0 +1,6 @@
+<%# Cabecera común de las pantallas de inventario. %>
+<%- include('head', { titulo }) %>
+<%- include('barra', { usuario, activo }) %>
+<% if (usuario.rol !== 'inventario') { %>
+  <nav class="inv-tabs"><%- include('inv_menu', { activo }) %></nav>
+<% } %>

@@ -11,6 +11,7 @@
    · Un producto se reconoce por su nombre: el mismo producto en dos sedes suma junto. */
 
 const XLSX = require('xlsx');
+const { claveSql } = require('./productos');
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -74,6 +75,9 @@ const LINEAS = `
    AND d.almacen_id = ANY($3::int[])`;
 
 const NOMBRE = 'COALESCE(p.nombre, i.descripcion)';
+// Un producto se reconoce sin mayúsculas, tildes ni espacios de sobra: «Tubo 1/2» y
+// «TUBO 1/2» suman juntos, en una sede o en varias.
+const CLAVE = `COALESCE(p.nombre_clave, ${claveSql('i.descripcion')})`;
 const VENDIDO = 'i.total * d.total / NULLIF(d.subtotal, 0)';
 const BASE = 'i.total * (d.subtotal - d.descuento) / NULLIF(d.subtotal, 0)';
 const COSTO = 'i.costo_unit * i.cantidad';
@@ -106,7 +110,7 @@ async function ventasPorProducto(pool, { desde, hasta, almacenes, buscar, orden 
     filtro = ` AND ${NOMBRE} ILIKE $4`;
   }
   const { rows } = await pool.query(
-    `SELECT ${NOMBRE} AS producto,
+    `SELECT MIN(${NOMBRE}) AS producto,
             MIN(COALESCE(p.unidad, 'unidad')) AS unidad,
             SUM(i.cantidad) AS unidades,
             COALESCE(SUM(${VENDIDO}), 0) AS vendido,
@@ -117,7 +121,7 @@ async function ventasPorProducto(pool, { desde, hasta, almacenes, buscar, orden 
             COALESCE(SUM(i.cantidad) FILTER (WHERE i.defecto IS NOT NULL), 0) AS con_defecto,
             MAX(d.fecha) AS ultima_venta
        ${LINEAS} ${filtro}
-      GROUP BY 1
+      GROUP BY ${CLAVE}
       ORDER BY ${ORDENES[orden] || ORDENES.unidades}`,
     params
   );
@@ -137,7 +141,7 @@ async function ventasPorProducto(pool, { desde, hasta, almacenes, buscar, orden 
 // Toda la historia de UN producto en el rango.
 async function detalleProducto(pool, { desde, hasta, almacenes, nombre, agrupar }) {
   const params = [desde, hasta, almacenes, nombre];
-  const esEste = ` AND ${NOMBRE} = $4`;
+  const esEste = ` AND ${CLAVE} = ${claveSql('$4::text')}`;
 
   const unidadTiempo = { dia: 'day', semana: 'week', mes: 'month' }[agrupar] || 'day';
 
@@ -189,7 +193,7 @@ async function detalleProducto(pool, { desde, hasta, almacenes, nombre, agrupar 
     pool.query(
       `SELECT a.nombre AS sede, p.existencias, p.controla_stock, p.precio_venta, p.activo
          FROM productos p JOIN almacenes a ON a.id = p.almacen_id
-        WHERE p.nombre = $2 AND p.almacen_id = ANY($1::int[])
+        WHERE p.nombre_clave = ${claveSql('$2::text')} AND p.almacen_id = ANY($1::int[])
         ORDER BY a.nombre`,
       [almacenes, nombre]
     ),
@@ -197,7 +201,7 @@ async function detalleProducto(pool, { desde, hasta, almacenes, nombre, agrupar 
     pool.query(
       `SELECT m.tipo, SUM(m.cantidad) AS cantidad, COUNT(*) AS veces
          FROM movimientos_inventario m JOIN productos p ON p.id = m.producto_id
-        WHERE p.nombre = $4 AND p.almacen_id = ANY($3::int[])
+        WHERE p.nombre_clave = ${claveSql('$4::text')} AND p.almacen_id = ANY($3::int[])
           AND (m.creado_en AT TIME ZONE 'America/Bogota')::date BETWEEN $1::date AND $2::date
         GROUP BY m.tipo ORDER BY m.tipo`,
       params

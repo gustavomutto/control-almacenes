@@ -1,0 +1,78 @@
+<%- include('../partials/inv_cabecera', { titulo: 'Kardex — ' + k.producto.nombre, activo }) %>
+<%
+  const p = k.producto; const r = k.resumen;
+  const mas = (n) => (n ? '+' + fmtCant(n) : '0');
+  const menos = (n) => (n ? '−' + fmtCant(n) : '0');
+%>
+<main>
+  <div class="panel">
+    <p style="margin:0 0 6px"><a href="/inventario/movimientos?desde=<%= desde %>&hasta=<%= hasta %>&almacen=<%= p.almacen_id %>">← Movimientos</a></p>
+    <h2 style="margin-bottom:2px"><%= p.nombre %></h2>
+    <p class="ayuda" style="margin:0 0 12px">
+      <%= p.almacen %> · <%= p.unidad %><%= p.activo ? '' : ' · quitado del catálogo' %><%= p.controla_stock ? '' : ' · no lleva control de inventario' %>.
+      Hoy hay <b><%= fmtCant(p.existencias) %></b>.
+    </p>
+
+    <form method="get" class="filtro-fechas">
+      <label class="campo">Desde <input type="date" name="desde" value="<%= desde %>" max="<%= hoy %>"></label>
+      <label class="campo">Hasta <input type="date" name="hasta" value="<%= hasta %>" max="<%= hoy %>"></label>
+      <button class="btn prim" type="submit">Ver</button>
+    </form>
+    <div class="atajos-fechas">
+      <% atajos.forEach(a => { %>
+        <a class="atajo<%= a.desde === desde && a.hasta === hasta ? ' activo' : '' %>" href="<%= enlace({ desde: a.desde, hasta: a.hasta }) %>"><%= a.nombre %></a>
+      <% }) %>
+    </div>
+
+    <div class="cuadre-kardex">
+      <div><span>Había al empezar</span><strong><%= fmtCant(k.saldoInicial) %></strong></div>
+      <div class="entra"><span>Entradas</span><strong><%= mas(r.entradas) %></strong></div>
+      <div class="entra"><span>Traslados recibidos</span><strong><%= mas(r.recibido) %></strong></div>
+      <div class="sale"><span>Vendido</span><strong><%= menos(r.vendido) %></strong></div>
+      <div class="sale"><span>Traslados enviados</span><strong><%= menos(r.enviado) %></strong></div>
+      <div class="sale"><span>Salidas</span><strong><%= menos(r.salidas) %></strong></div>
+      <div><span>Ajustes y conteos</span><strong><%= r.ajustes > 0 ? '+' : '' %><%= fmtCant(r.ajustes) %></strong></div>
+      <div class="final"><span>Quedó al final</span><strong><%= fmtCant(k.saldoFinal) %></strong></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="fila-filtro" style="margin-bottom:8px">
+      <h3 style="margin:0">Kardex: movimiento por movimiento</h3>
+      <a class="btn linea mini" style="margin-left:auto" href="<%= enlaceExcel %>">Descargar en Excel</a>
+    </div>
+    <div class="tabla-scroll-x">
+      <table class="tabla tabla-kardex">
+        <thead>
+          <tr><th>Cuándo</th><th>Qué pasó</th><th>Referencia</th><th class="n">Entra</th><th class="n">Sale</th><th class="n">Saldo</th><th>Quién</th></tr>
+        </thead>
+        <tbody>
+          <tr class="saldo-fila"><td colspan="5">Saldo al empezar</td><td class="n"><b><%= fmtCant(k.saldoInicial) %></b></td><td></td></tr>
+          <% k.lineas.forEach(m => { %>
+            <tr>
+              <td class="ayuda" style="margin:0;white-space:nowrap"><%= fechaHora(m.creado_en) %></td>
+              <td><span class="clase-mov <%= m.clase %>"><%= m.que %></span></td>
+              <td>
+                <% if (m.doc_id) { %><a href="/inventario/documentos/<%= m.doc_id %>"><%= m.ref %></a><% } else { %><%= m.ref %><% } %>
+              </td>
+              <td class="n entra"><%= m.cantidad > 0 ? fmtCant(m.cantidad) : '' %></td>
+              <td class="n sale"><%= m.cantidad < 0 ? fmtCant(-m.cantidad) : '' %></td>
+              <td class="n"><b class="<%= m.saldo < 0 ? 'falta' : '' %>"><%= fmtCant(m.saldo) %></b></td>
+              <td><%= m.quien || '—' %></td>
+            </tr>
+          <% }) %>
+          <% if (k.lineas.length === 0) { %>
+            <tr><td colspan="7" class="vacio">No se movió en estas fechas.</td></tr>
+          <% } %>
+          <tr class="saldo-fila"><td colspan="5">Saldo al terminar</td><td class="n"><b><%= fmtCant(k.saldoFinal) %></b></td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="ayuda" style="margin-top:12px">
+      Aquí queda todo: ventas (con su factura), facturas anuladas o corregidas, traslados, entradas,
+      salidas, conteos y ajustes, con quién lo hizo. El saldo de cada línea es lo que quedaba después de ese movimiento.
+    </p>
+  </div>
+</main>
+</body>
+</html>

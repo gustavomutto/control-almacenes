@@ -1,5 +1,6 @@
 // Lectura de inventario desde Excel (.xlsx, .xls) o CSV.
 const XLSX = require('xlsx');
+const { claveNombre, limpiarNombre } = require('./productos');
 
 // Nombres de columna aceptados (sin tildes ni mayúsculas) para cada campo.
 const COLUMNAS = {
@@ -107,7 +108,8 @@ function leerInventario(buffer) {
     const nombre = String(fila[mapa.nombre] ?? '').trim();
     if (!nombre) return; // fila en blanco: se ignora en silencio
 
-    const clave = nombre.toLowerCase();
+    // «TUBO 1/2» y «tubo  1/2» son el mismo producto (sin mayúsculas, tildes ni espacios de sobra).
+    const clave = claveNombre(nombre);
     if (vistos.has(clave)) {
       errores.push(`Fila ${numeroFila}: "${nombre}" está repetido en el archivo; se toma el último.`);
     }
@@ -122,7 +124,7 @@ function leerInventario(buffer) {
 
     filas.push({
       fila: numeroFila,
-      nombre: nombre.slice(0, 160),
+      nombre: limpiarNombre(nombre),
       unidad: mapa.unidad ? String(fila[mapa.unidad] || '').trim().slice(0, 30) || 'unidad' : 'unidad',
       precio_venta: Math.max(0, precioVenta),
       precio_costo: Math.max(0, precioCosto),
@@ -133,7 +135,7 @@ function leerInventario(buffer) {
 
   // Si el nombre se repite, gana la última aparición.
   const porNombre = new Map();
-  for (const f of filas) porNombre.set(f.nombre.toLowerCase(), f);
+  for (const f of filas) porNombre.set(claveNombre(f.nombre), f);
 
   return { filas: [...porNombre.values()], errores, columnasDetectadas: mapa };
 }

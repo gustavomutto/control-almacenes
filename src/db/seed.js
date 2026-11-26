@@ -74,6 +74,21 @@ async function seed() {
       credenciales.push({ usuario: 'admin', password: pass, rol: 'administrador' });
     }
 
+    // Usuario de inventario: ve productos, existencias y movimientos de todos los almacenes,
+    // registra entradas, salidas, conteos y traslados. No ve dinero. Se crea una sola vez.
+    const { rows: invExiste } = await client.query(
+      "SELECT id FROM usuarios WHERE rol = 'inventario' OR usuario = 'inventario' LIMIT 1"
+    );
+    if (invExiste.length === 0) {
+      const pass = generarPassword();
+      const hash = await bcrypt.hash(pass, 10);
+      await client.query(
+        `INSERT INTO usuarios (almacen_id, usuario, password_hash, nombre, rol) VALUES (NULL, $1, $2, $3, 'inventario')`,
+        ['inventario', hash, 'Inventario']
+      );
+      credenciales.push({ usuario: 'inventario', password: pass, rol: 'inventario, sin dinero' });
+    }
+
     for (const nombre of ALMACENES) {
       let almacenId;
       const { rows } = await client.query('SELECT id FROM almacenes WHERE nombre = $1', [nombre]);

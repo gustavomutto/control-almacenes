@@ -1,0 +1,8 @@
+<%# Las pestañas del inventario. En la barra para el rol «inventario»; dentro de la página para jefa y admin. %>
+<a href="/inventario" class="<%= activo === 'inv-existencias' ? 'activo' : '' %>">Existencias</a>
+<a href="/inventario/movimientos" class="<%= activo === 'inv-movimientos' ? 'activo' : '' %>">Movimientos</a>
+<a href="/inventario/entrada" class="<%= activo === 'inv-entrada' ? 'activo' : '' %>">Entrada</a>
+<a href="/inventario/salida" class="<%= activo === 'inv-salida' ? 'activo' : '' %>">Salida</a>
+<a href="/inventario/conteo" class="<%= activo === 'inv-conteo' ? 'activo' : '' %>">Conteo</a>
+<a href="/inventario/traslados" class="<%= activo === 'inv-traslados' ? 'activo' : '' %>">Traslados</a>
+<a href="/inventario/documentos" class="<%= activo === 'inv-documentos' ? 'activo' : '' %>">Documentos</a>

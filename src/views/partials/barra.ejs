@@ -1,7 +1,7 @@
 <header class="barra">
   <div class="marca">
     <strong><%= usuario.rol === 'almacen' ? usuario.almacenNombre : 'Control de almacenes' %></strong>
-    <small><%= usuario.rol === 'almacen' ? 'Facturación' : (usuario.rol === 'admin' ? 'Administrador' : 'Vista general') %></small>
+    <small><%= usuario.rol === 'almacen' ? 'Facturación' : usuario.rol === 'inventario' ? 'Inventario' + (usuario.almacenNombre ? ' · ' + usuario.almacenNombre : '') : (usuario.rol === 'admin' ? 'Administrador' : 'Vista general') %></small>
   </div>
   <nav>
     <% if (usuario.rol === 'almacen') { %>
@@ -17,6 +17,8 @@
       <a href="/almacen/movimiento" class="<%= activo === 'movimiento' ? 'activo' : '' %>">Movimiento</a>
       <a href="/almacen/caja" class="<%= activo === 'caja' ? 'activo' : '' %>">Caja</a>
       <a href="/almacen/datos" class="<%= activo === 'datos' ? 'activo' : '' %>">Mis datos</a>
+    <% } else if (usuario.rol === 'inventario') { %>
+      <%- include('inv_menu', { activo }) %>
     <% } else { %>
       <a href="/jefa" class="<%= activo === 'panel' ? 'activo' : '' %>">Hoy</a>
       <a href="/jefa/cajas" class="<%= activo === 'cajas' ? 'activo' : '' %>">Cajas</a>
@@ -26,6 +28,7 @@
       <a href="/jefa/costos" class="<%= activo === 'costos' ? 'activo' : '' %>">Costos</a>
       <a href="/jefa/traslados" class="<%= activo === 'traslados' ? 'activo' : '' %>">Traslados</a>
       <a href="/jefa/bodegas" class="<%= activo === 'bodegas' ? 'activo' : '' %>">Bodega</a>
+      <a href="/inventario" class="<%= String(activo).startsWith('inv-') ? 'activo' : '' %>">Inventario</a>
       <a href="/jefa/importar" class="<%= activo === 'importar' ? 'activo' : '' %>">Subir Excel</a>
       <a href="/jefa/reparar" class="<%= activo === 'reparar' ? 'activo' : '' %>">Reparar</a>
       <% if (usuario.rol === 'admin') { %>

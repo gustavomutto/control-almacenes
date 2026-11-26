@@ -2,10 +2,13 @@
 <%- include('../partials/barra', { usuario, activo: 'reparar' }) %>
 <%
   // Las tres casillas de siempre. `marcadas` dice cómo arrancan.
-  function opciones(marcadas) {
+  function opciones(marcadas, conSumar) {
     const m = marcadas || { recalcularCosto: true, marcarDefecto: true, descontarInventario: true };
     return `
       <div class="opciones-unificar">
+        ${conSumar ? `<label class="check"><input type="checkbox" name="sumar" value="1">
+          <b>Son el mismo producto escrito distinto</b>: juntar sus existencias
+          <small>(en vez de las dos opciones de abajo sobre defectos e inventario)</small></label>` : ''}
         <label class="check"><input type="checkbox" name="recalcular_costo" value="1" ${m.recalcularCosto ? 'checked' : ''}>
           Ponerles a esas ventas el costo del producto bueno <small>(la ganancia sale real, no inflada)</small></label>
         <label class="check"><input type="checkbox" name="marcar_defecto" value="1" ${m.marcarDefecto ? 'checked' : ''}>
@@ -24,20 +27,38 @@
       <div>
         <h2 style="margin-bottom:2px">Productos repetidos</h2>
         <p class="ayuda" style="margin:0">
-          Para juntar los productos que se crearon aparte solo para vender una unidad con defecto.
+          Para juntar, dentro de cada almacén, los productos que quedaron dos veces: el mismo nombre
+          escrito distinto, o los que se crearon aparte para vender una unidad con defecto. El mismo
+          producto en dos sedes <b>no</b> es un repetido: cada sede tiene el suyo.
           <a href="/jefa/reparar">← Volver a Reparar</a>
         </p>
       </div>
       <form method="get" action="/jefa/repetidos" style="margin-left:auto">
         <label class="campo">Almacén
           <select name="almacen" onchange="this.form.submit()">
-            <% almacenes.forEach(a => { %>
-              <option value="<%= a.id %>" <%= almacen && a.id === almacen.id ? 'selected' : '' %>><%= a.nombre %></option>
+            <% resumenSedes.forEach(r => { %>
+              <option value="<%= r.almacen.id %>" <%= almacen && r.almacen.id === almacen.id ? 'selected' : '' %>>
+                <%= r.almacen.nombre %><%= r.grupos ? ' — ' + r.grupos + ' repetido(s)' : '' %>
+              </option>
             <% }) %>
           </select>
         </label>
       </form>
     </div>
+    <table class="tabla resumen-sedes" style="margin-bottom:14px">
+      <thead><tr><th>Almacén</th><th class="n">Productos con el mismo nombre escrito distinto</th><th></th></tr></thead>
+      <tbody>
+        <% resumenSedes.forEach(r => { %>
+          <tr<%= almacen && r.almacen.id === almacen.id ? ' class="actual"' : '' %>>
+            <td><%= r.almacen.nombre %><%= r.almacen.es_bodega ? ' (bodega)' : '' %></td>
+            <td class="n<%= r.grupos ? ' falta' : ' cuadra' %>">
+              <%= r.grupos ? r.grupos + ' grupo(s), ' + r.productos + ' productos' : 'Ninguno' %>
+            </td>
+            <td class="n"><a href="/jefa/repetidos?almacen=<%= r.almacen.id %>">Ver</a></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
     <div class="aviso-caja" style="margin:0">
       <b>Desde ahora no hace falta crear productos para eso.</b> En Facturar, cada línea tiene el botón
       <span class="defecto-btn" style="opacity:1">defecto</span>: se toca, se escribe el motivo y se le pone el
@@ -52,7 +73,8 @@
       <p class="ayuda">Todavía no se ha guardado nada. Así queda si confirmas:</p>
 
       <table class="tabla">
-        <thead><tr><th>Repetido</th><th class="n">Precio</th><th class="n">Costo</th><th class="n">Facturas</th><th class="n">Unidades vendidas</th><th class="n">Se descuentan</th></tr></thead>
+        <thead><tr><th>Repetido</th><th class="n">Precio</th><th class="n">Costo</th><th class="n">Facturas</th><th class="n">Unidades vendidas</th>
+          <th class="n"><%= previo.opciones.sumarExistencias ? 'Existencias que trae' : 'Se descuentan' %></th></tr></thead>
         <tbody>
           <% previo.repetidos.forEach(r => { %>
             <tr>
@@ -61,7 +83,7 @@
               <td class="n"><%= r.precioCosto ? fmt(r.precioCosto) : 'sin costo' %></td>
               <td class="n"><%= r.facturas %></td>
               <td class="n"><%= fmtCant(r.unidades) %></td>
-              <td class="n"><%= r.descontadas ? fmtCant(r.descontadas) : '—' %></td>
+              <td class="n"><%= previo.opciones.sumarExistencias ? fmtCant(r.existencias) : (r.descontadas ? fmtCant(r.descontadas) : '—') %></td>
             </tr>
           <% }) %>
         </tbody>
@@ -86,7 +108,19 @@
         <% if (!previo.real.controlaStock) { %>«<%= previo.real.nombre %>» no descuenta inventario, así que sus existencias no se tocan.<% } %>
       </p>
 
-      <form method="post" action="/jefa/repetidos/aplicar" style="display:flex;gap:10px;flex-wrap:wrap">
+      <form method="post" action="/jefa/repetidos/aplicar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <% if (previo.opciones.sumarExistencias && previo.real.controlaStock) { %>
+          <label class="campo">¿Cuántas hay de verdad de «<%= previo.real.nombre %>»?
+            <input class="in n" type="number" step="0.01" name="existencias_final" style="width:150px"
+                   value="<%= pedido.existenciasFinal === null ? previo.existenciasSugeridas : pedido.existenciasFinal %>">
+            <small class="ayuda" style="margin:0">
+              Sumando todos: <%= fmtCant(previo.existenciasSugeridas) %>. Si contaste y es otro número, escríbelo.
+            </small>
+          </label>
+          <input type="hidden" name="sumar" value="1">
+        <% } else if (previo.opciones.sumarExistencias) { %>
+          <input type="hidden" name="sumar" value="1">
+        <% } %>
         <input type="hidden" name="almacen_id" value="<%= pedido.almacenId %>">
         <input type="hidden" name="real" value="<%= pedido.realId %>">
         <% pedido.repetidoIds.forEach(id => { %><input type="hidden" name="repetidos" value="<%= id %>"><% }) %>
@@ -100,8 +134,48 @@
   <% } %>
 
   <% if (almacen) { %>
+    <div class="panel" id="mismoNombre">
+      <h3>El mismo nombre, escrito distinto, en <%= almacen.nombre %></h3>
+      <p class="ayuda">
+        «Tubo 1/2» y «TUBO 1/2» son el mismo producto. Estos quedaron dos veces porque antes el
+        Excel, los traslados y el catálogo solo comparaban el nombre exacto; eso ya está corregido y
+        no se crearán más. Al juntarlos, las ventas pasan al que se queda y <b>las existencias se
+        suman</b> (en la revisión puedes poner el número contado).
+      </p>
+      <% mismoNombre.forEach(g => { %>
+        <form method="post" action="/jefa/repetidos/revisar" class="grupo-repetidos">
+          <input type="hidden" name="almacen_id" value="<%= almacen.id %>">
+          <input type="hidden" name="real" value="<%= g.real.id %>">
+          <input type="hidden" name="sumar" value="1">
+          <div class="grupo-real">
+            Se queda: <b><%= g.real.nombre %></b>
+            <small class="ayuda" style="margin:0">
+              · venta <%= fmt(g.real.precio_venta) %> · <%= g.real.precio_costo ? 'costo ' + fmt(g.real.precio_costo) : 'sin costo' %>
+              · hay <%= fmtCant(g.real.existencias) %> · vendido <%= fmtCant(g.real.unidades) %>
+            </small>
+          </div>
+          <% g.repetidos.forEach(r => { %>
+            <label class="check grupo-rep">
+              <input type="checkbox" name="repetidos" value="<%= r.id %>" checked>
+              <%= r.nombre %>
+              <small>· venta <%= fmt(r.precio_venta) %> · <%= r.precio_costo ? 'costo ' + fmt(r.precio_costo) : 'sin costo' %>
+                · hay <%= fmtCant(r.existencias) %> · vendido <%= fmtCant(r.unidades) %></small>
+            </label>
+          <% }) %>
+          <div class="opciones-unificar">
+            <label class="check"><input type="checkbox" name="recalcular_costo" value="1" checked>
+              Si alguna venta quedó sin costo, ponerle el del que se queda <small>(la ganancia sale real)</small></label>
+          </div>
+          <button class="btn linea" type="submit">Revisar este grupo</button>
+        </form>
+      <% }) %>
+      <% if (mismoNombre.length === 0) { %>
+        <p class="vacio">No hay productos con el mismo nombre en este almacén.</p>
+      <% } %>
+    </div>
+
     <div class="panel">
-      <h3>Posibles repetidos en <%= almacen.nombre %></h3>
+      <h3>Posibles creados para vender con defecto en <%= almacen.nombre %></h3>
       <p class="ayuda">
         Productos <b>sin precio de costo</b> cuyo nombre contiene el de un producto que sí lo tiene
         («TUBO 1/2 DEFECTO» dentro de «TUBO 1/2»). Es solo una pista: revisa cada grupo, desmarca lo
@@ -161,7 +235,7 @@
             </tbody>
           </table>
         </div>
-        <%- opciones() %>
+        <%- opciones(null, true) %>
         <button class="btn prim" type="submit">Revisar</button>
       </form>
     </div>

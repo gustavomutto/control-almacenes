@@ -133,6 +133,14 @@
                     <option value="80mm" <%= u.papel === '80mm' ? 'selected' : '' %>>Ticket 80mm</option>
                     <option value="58mm" <%= u.papel === '58mm' ? 'selected' : '' %>>Ticket 58mm</option>
                   </select>
+                <% } else if (u.rol === 'inventario') { %>
+                  <span class="chip almacen">inventario</span>
+                  <select name="almacen_id" style="padding:6px 8px;border:1px solid var(--line);border-radius:5px" title="Qué almacenes ve">
+                    <option value="">Todos los almacenes</option>
+                    <% almacenes.forEach(a => { %>
+                      <option value="<%= a.id %>" <%= a.id === u.almacen_id ? 'selected' : '' %>>Solo <%= a.nombre %></option>
+                    <% }) %>
+                  </select>
                 <% } else { %>
                   <span class="chip almacen"><%= u.rol %></span>
                 <% } %>
@@ -199,12 +207,14 @@
             <option value="almacen">Personal de almacén</option>
             <option value="jefa">Jefa (ve todo, no factura)</option>
             <option value="admin">Administrador</option>
+            <option value="inventario">Inventario (productos y movimientos, sin dinero)</option>
           </select>
         </label>
       </div>
       <div id="campoAlmacen" class="rejilla tres" style="margin-top:12px">
         <label class="campo">Almacén
-          <select name="almacen_id">
+          <select name="almacen_id" id="almacenSel">
+            <option value="" id="opcTodos">Todos los almacenes</option>
             <% almacenes.forEach(a => { %>
               <option value="<%= a.id %>"><%= a.nombre %><%= a.region_nombre ? ' — ' + a.region_nombre : '' %></option>
             <% }) %>
@@ -218,7 +228,13 @@
 <script>
 function toggleAlmacen(){
   const rol = document.getElementById('rolSel').value;
-  document.getElementById('campoAlmacen').style.display = rol === 'almacen' ? 'grid' : 'none';
+  document.getElementById('campoAlmacen').style.display = rol === 'almacen' || rol === 'inventario' ? 'grid' : 'none';
+  // «Todos los almacenes» solo tiene sentido para inventario: una caja siempre es de un almacén.
+  const todos = document.getElementById('opcTodos');
+  todos.hidden = todos.disabled = rol !== 'inventario';
+  const sel = document.getElementById('almacenSel');
+  if (rol === 'inventario') sel.value = '';
+  else if (sel.value === '') sel.selectedIndex = 1;
 }
 toggleAlmacen();
 </script>

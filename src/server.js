@@ -10,6 +10,7 @@ const pool = require('./db/pool');
 const authRoutes = require('./routes/auth');
 const almacenRoutes = require('./routes/almacen');
 const jefaRoutes = require('./routes/jefa');
+const inventarioRoutes = require('./routes/inventario');
 const { requireLogin } = require('./middleware/auth');
 
 const app = express();
@@ -70,6 +71,18 @@ app.locals.fechaISO = (d) => {
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 };
 
+// Fecha y hora de un momento (timestamp) contadas en la hora del negocio, no la del servidor.
+const ZONA_NEGOCIO = process.env.ZONA_HORARIA || 'America/Bogota';
+const formatoMomento = new Intl.DateTimeFormat('es-CO', {
+  timeZone: ZONA_NEGOCIO,
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+app.locals.fechaHora = (d) => (d ? formatoMomento.format(new Date(d)) : '');
+
 app.use((req, res, next) => {
   res.locals.usuario = req.session.usuario || null;
   next();
@@ -78,10 +91,13 @@ app.use((req, res, next) => {
 app.use('/', authRoutes);
 app.use('/almacen', requireLogin(['almacen']), almacenRoutes);
 app.use('/jefa', requireLogin(['jefa', 'admin']), jefaRoutes);
+// Inventario: existencias, kardex, entradas, salidas, conteos y traslados. Sin dinero.
+app.use('/inventario', requireLogin(['inventario', 'jefa', 'admin']), inventarioRoutes);
 
 app.get('/', (req, res) => {
   if (!req.session.usuario) return res.redirect('/login');
   if (req.session.usuario.rol === 'almacen') return res.redirect('/almacen');
+  if (req.session.usuario.rol === 'inventario') return res.redirect('/inventario');
   return res.redirect('/jefa');
 });
 
