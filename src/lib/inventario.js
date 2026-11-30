@@ -10,7 +10,7 @@ const { leerInventario } = require('./importar');
 const { limpiarNombre, claveNombre, buscarPorNombre } = require('./productos');
 
 // Paso 1: leer el archivo y decir qué se crearía y qué se actualizaría. No toca la base.
-async function revisarInventario(pool, almacenId, buffer) {
+async function revisarInventario(pool, almacenId, buffer, { soloExistentes = false } = {}) {
   const lectura = leerInventario(buffer);
   if (lectura.filas.length === 0) return { ...lectura, filas: [] };
 
@@ -36,7 +36,8 @@ async function revisarInventario(pool, almacenId, buffer) {
     return {
       ...f,
       nombre,
-      accion: actual || repetidaEnArchivo ? 'actualizar' : 'crear',
+      // Con el catálogo general los almacenes no crean productos: lo que no está, se omite.
+      accion: actual && actual.activo ? 'actualizar' : soloExistentes ? 'omitir' : actual || repetidaEnArchivo ? 'actualizar' : 'crear',
       actual,
       repetidaEnArchivo,
     };
@@ -47,6 +48,7 @@ async function revisarInventario(pool, almacenId, buffer) {
     errores: lectura.errores,
     columnas: lectura.columnasDetectadas,
     nuevos: filas.filter((f) => f.accion === 'crear').length,
+    omitidos: filas.filter((f) => f.accion === 'omitir').length,
     actualizados: filas.filter((f) => f.accion === 'actualizar').length,
     invertidas: filas.filter(
       (f) => Number(f.precio_costo) > Number(f.precio_venta) && Number(f.precio_venta) > 0
@@ -57,7 +59,7 @@ async function revisarInventario(pool, almacenId, buffer) {
 // Paso 2: guardar. Todo dentro de una transacción: o entra el archivo completo, o no entra nada.
 async function aplicarInventario(
   pool,
-  { almacenId, filas, modo = 'reemplazar', invertir = false, conCosto = false, usuarioId = null }
+  { almacenId, filas, modo = 'reemplazar', invertir = false, conCosto = false, usuarioId = null, soloExistentes = false }
 ) {
   if (!almacenId) throw new Error('Falta el almacén.');
   if (!Array.isArray(filas) || filas.length === 0) throw new Error('No hay nada que importar.');
@@ -65,6 +67,7 @@ async function aplicarInventario(
   const client = await pool.connect();
   let creados = 0;
   let actualizados = 0;
+  let omitidos = 0;
   try {
     await client.query('BEGIN');
     for (const f of filas) {
@@ -80,20 +83,26 @@ async function aplicarInventario(
 
       // ¿Ya existe en ESTE almacén, escrito como sea? Entonces se actualiza ese, no se crea otro.
       const actual = await buscarPorNombre(client, almacenId, nombre, { bloquear: true });
+      if (soloExistentes && !(actual && actual.activo)) {
+        omitidos++;
+        continue;
+      }
       if (actual) {
         const { rows: antes } = await client.query('SELECT existencias FROM productos WHERE id = $1', [actual.id]);
         await client.query(
           `UPDATE productos SET
-             unidad = $2,
-             precio_venta = $3,
+             unidad = CASE WHEN $9 THEN unidad ELSE $2 END,
+             precio_venta = CASE WHEN $9 THEN precio_venta ELSE $3 END,
              -- El costo solo lo toca quien puede verlo; si no, se deja el que ya estaba.
-             precio_costo = CASE WHEN $7 THEN $4 ELSE precio_costo END,
+             precio_costo = CASE WHEN $7 AND NOT $9 THEN $4 ELSE precio_costo END,
              existencias = CASE WHEN $6 = 'sumar' THEN existencias + $5 ELSE $5 END,
-             controla_stock = $8,
+             controla_stock = CASE WHEN $9 THEN controla_stock ELSE $8 END,
              activo = true,
              actualizado_en = now()
            WHERE id = $1`,
-          [actual.id, unidad, venta, costo, existencias, modo === 'sumar' ? 'sumar' : 'reemplazar', conCosto, controla]
+          // Con el catálogo general, el Excel de un almacén solo cambia existencias: nombre,
+          // unidad y precios salen del catálogo.
+          [actual.id, unidad, venta, costo, existencias, modo === 'sumar' ? 'sumar' : 'reemplazar', conCosto, controla, soloExistentes]
         );
         // El cambio de existencias queda en el kardex, como cualquier otro movimiento.
         const diferencia = modo === 'sumar' ? existencias : existencias - Number(antes[0].existencias);
@@ -135,7 +144,7 @@ async function aplicarInventario(
     client.release();
   }
 
-  return { creados, actualizados };
+  return { creados, actualizados, omitidos };
 }
 
 // Lo que viaja en el formulario entre el paso 1 y el paso 2 (sin el costo si no corresponde).

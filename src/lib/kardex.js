@@ -86,9 +86,14 @@ function conTexto(filas) {
 }
 
 // ---------------------------------------------------------------- existencias de hoy
-async function existencias(pool, { almacenIds, buscar, filtro, conQuitados }) {
+async function existencias(pool, { almacenIds, buscar, filtro, conQuitados, categoria = '' }) {
   const params = [almacenIds];
   let cond = '';
+  if (categoria === 'sin') cond += ' AND g.id IS NULL';
+  else if (categoria) {
+    params.push(Number(categoria));
+    cond += ` AND g.id = $${params.length}`;
+  }
   if (buscar) {
     params.push('%' + buscar + '%');
     cond += ` AND p.nombre ILIKE $${params.length}`;
@@ -100,16 +105,18 @@ async function existencias(pool, { almacenIds, buscar, filtro, conQuitados }) {
 
   const { rows } = await pool.query(
     `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, p.controla_stock, p.activo,
-            a.id AS almacen_id, a.nombre AS almacen,
+            a.id AS almacen_id, a.nombre AS almacen, g.nombre AS categoria,
             u.creado_en AS ultimo_en, u.tipo AS ultimo_tipo, u.cantidad::float8 AS ultimo_cantidad
        FROM productos p
        JOIN almacenes a ON a.id = p.almacen_id
+       LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       LEFT JOIN categorias g ON g.id = c.categoria_id
        LEFT JOIN LATERAL (
          SELECT creado_en, tipo, cantidad FROM movimientos_inventario m
           WHERE m.producto_id = p.id ORDER BY m.creado_en DESC, m.id DESC LIMIT 1
        ) u ON true
       WHERE p.almacen_id = ANY($1::int[]) ${cond}
-      ORDER BY a.nombre, p.nombre
+      ORDER BY a.nombre, g.nombre NULLS LAST, p.nombre
       LIMIT 3000`,
     params
   );

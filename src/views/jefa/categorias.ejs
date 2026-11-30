@@ -1,0 +1,64 @@
+<%- include('../partials/head', { titulo: 'Ventas por categoría' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<% const pct = (v) => totales.vendido ? (Math.round((v / totales.vendido) * 1000) / 10).toLocaleString('es-CO') + '%' : '—'; %>
+<main>
+  <div class="panel">
+    <div style="margin-bottom:12px">
+      <h2 style="margin-bottom:2px">Ventas por categoría</h2>
+      <p class="ayuda" style="margin:0">
+        <b><%= rangoTexto %></b> · <%= alcance %>. Toca una categoría para ver sus productos.
+        <a href="<%= enlace({}).replace('/jefa/categorias', '/jefa/productos') %>">← Por producto</a>
+      </p>
+      <% if (!catalogoActivo) { %>
+        <p class="aviso-caja" style="margin-top:10px">Las categorías salen del <a href="/jefa/catalogo">catálogo general</a>: mientras no esté activo, las ventas aparecen como «Sin categoría».</p>
+      <% } %>
+    </div>
+
+    <%- include('../partials/filtro_fechas', {
+      accion: '/jefa/categorias', desde, hasta, hoy, regiones, almacenes, regionFiltro, almacenFiltro, atajos, enlace
+    }) %>
+
+    <div class="tarjetas">
+      <div class="tarjeta venta"><span>Vendido</span><strong><%= fmt(totales.vendido) %></strong></div>
+      <div class="tarjeta margen"><span>Ganancia bruta</span><strong><%= fmt(totales.ganancia) %></strong></div>
+      <div class="tarjeta"><span>Unidades vendidas</span><strong><%= fmtCant(totales.unidades) %></strong></div>
+      <div class="tarjeta"><span>Mercancía hoy (a costo)</span><strong><%= fmt(totales.valorCosto) %></strong></div>
+    </div>
+
+    <div class="fila-filtro" style="margin-bottom:8px">
+      <a class="btn linea mini" style="margin-left:auto" href="<%= enlaceExcel %>">Descargar en Excel</a>
+    </div>
+    <div class="tabla-scroll-x">
+    <table class="tabla">
+      <thead><tr><th>Categoría</th><th class="n">Productos vendidos</th><th class="n">Unidades</th><th class="n">Vendido</th><th class="n">% de la venta</th>
+        <th class="n">Costo</th><th class="n">Ganancia</th><th class="n">Margen</th><th class="n">Unidades hoy</th><th class="n">Mercancía a costo</th></tr></thead>
+      <tbody>
+        <% filas.forEach(f => { %>
+          <tr>
+            <td><a href="<%= enlaceCategoria(f.id) %>"><b><%= f.categoria %></b></a></td>
+            <td class="n"><%= f.productos %></td>
+            <td class="n"><%= fmtCant(f.unidades) %></td>
+            <td class="n"><%= fmt(f.vendido) %></td>
+            <td class="n"><%= pct(f.vendido) %></td>
+            <td class="n"><%= fmt(f.costo) %></td>
+            <td class="n"><%= fmt(f.ganancia) %></td>
+            <td class="n"><%= f.vendido ? Math.round((f.ganancia / f.vendido) * 100) + '%' : '—' %></td>
+            <td class="n"><%= fmtCant(f.unidadesHoy) %></td>
+            <td class="n"><%= fmt(f.valorCosto) %></td>
+          </tr>
+        <% }) %>
+        <% if (!filas.length) { %><tr><td colspan="10" class="vacio">No hay ventas en estas fechas.</td></tr><% } %>
+      </tbody>
+      <% if (filas.length) { %>
+        <tfoot><tr><td>Total</td><td></td><td class="n"><%= fmtCant(totales.unidades) %></td><td class="n"><%= fmt(totales.vendido) %></td><td class="n">100%</td>
+          <td class="n"><%= fmt(totales.costo) %></td><td class="n"><%= fmt(totales.ganancia) %></td>
+          <td class="n"><%= totales.vendido ? Math.round((totales.ganancia / totales.vendido) * 100) + '%' : '—' %></td>
+          <td class="n"><%= fmtCant(totales.unidadesHoy) %></td><td class="n"><%= fmt(totales.valorCosto) %></td></tr></tfoot>
+      <% } %>
+    </table>
+    </div>
+    <p class="ayuda" style="margin-top:12px">«Unidades hoy» y «Mercancía a costo» son lo que hay ahora en los almacenes elegidos, no en el rango de fechas.</p>
+  </div>
+</main>
+</body>
+</html>

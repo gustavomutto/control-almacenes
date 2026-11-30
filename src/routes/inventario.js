@@ -72,20 +72,24 @@ async function datosExistencias(req) {
   const filtro = ['cero', 'negativos', 'con'].includes(req.query.filtro) ? req.query.filtro : '';
   const buscar = String(req.query.buscar || '').trim().slice(0, 80);
   const conQuitados = req.query.quitados === '1';
+  const categoria = /^(\d+|sin)$/.test(String(req.query.categoria || '')) ? String(req.query.categoria) : '';
+  const { rows: categorias } = await pool.query('SELECT id, nombre FROM categorias ORDER BY nombre');
   const datos = sel.ids.length
-    ? await kardex.existencias(pool, { almacenIds: sel.ids, buscar, filtro, conQuitados })
+    ? await kardex.existencias(pool, { almacenIds: sel.ids, buscar, filtro, conQuitados, categoria })
     : { productos: [], totales: { productos: 0, con: 0, cero: 0, negativos: 0, unidades: 0 } };
-  return { sedes, sel, filtro, buscar, conQuitados, datos };
+  return { sedes, sel, filtro, buscar, conQuitados, datos, categoria, categorias };
 }
 
 router.get('/', async (req, res) => {
-  const { sedes, sel, filtro, buscar, conQuitados, datos } = await datosExistencias(req);
-  const actual = { almacen: sel.elegido, filtro, buscar, quitados: conQuitados ? '1' : '' };
+  const { sedes, sel, filtro, buscar, conQuitados, datos, categoria, categorias } = await datosExistencias(req);
+  const actual = { almacen: sel.elegido, filtro, buscar, quitados: conQuitados ? '1' : '', categoria };
   res.render('inventario/existencias', comun(req, sedes, {
     sel,
     filtro,
     buscar,
     conQuitados,
+    categoria,
+    categorias,
     ...datos,
     hoy: hoyISO(),
     enlace: (c) => enlace('/inventario', { ...actual, ...c }),

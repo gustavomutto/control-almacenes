@@ -384,3 +384,78 @@ CREATE INDEX IF NOT EXISTS idx_inv_docs_almacen ON inventario_docs (almacen_id, 
 CREATE INDEX IF NOT EXISTS idx_inv_lineas_doc ON inventario_doc_lineas (doc_id);
 CREATE INDEX IF NOT EXISTS idx_movimientos_doc_inv ON movimientos_inventario (inventario_doc_id);
 CREATE INDEX IF NOT EXISTS idx_movimientos_creado ON movimientos_inventario (creado_en);
+
+-- ===================== CATÁLOGO GENERAL =====================
+-- Un solo catálogo de productos para todos los almacenes. Cada almacén sigue teniendo su fila
+-- en `productos` (con SUS existencias), enlazada al producto del catálogo con `catalogo_id`.
+-- El nombre, la unidad y el precio de venta salen del catálogo; un almacén puede tener su
+-- propio precio en un producto (catalogo_precios). Mientras no se active, el catálogo se
+-- prepara sin tocar lo que usan los almacenes.
+CREATE TABLE IF NOT EXISTS catalogo (
+  id SERIAL PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  nombre_clave TEXT GENERATED ALWAYS AS (
+    lower(translate(regexp_replace(btrim(nombre), '\s+', ' ', 'g'), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))
+  ) STORED,
+  unidad TEXT NOT NULL DEFAULT 'unidad',
+  precio_venta NUMERIC(14,2) NOT NULL DEFAULT 0,
+  precio_costo NUMERIC(14,2) NOT NULL DEFAULT 0,
+  controla_stock BOOLEAN NOT NULL DEFAULT true,
+  activo BOOLEAN NOT NULL DEFAULT true,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS catalogo_nombre_unico ON catalogo (nombre_clave) WHERE activo;
+
+-- Otros nombres con los que los almacenes tienen ese producto («TOR LAMINA» → «TORNILLO LAMINA»).
+CREATE TABLE IF NOT EXISTS catalogo_alias (
+  nombre_clave TEXT PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  catalogo_id INTEGER NOT NULL REFERENCES catalogo(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_catalogo_alias_item ON catalogo_alias (catalogo_id);
+
+-- Nombres que se quitan de los almacenes al activar (recortes, pruebas, cosas que ya no se venden).
+CREATE TABLE IF NOT EXISTS catalogo_quitar (
+  nombre_clave TEXT PRIMARY KEY,
+  nombre TEXT NOT NULL
+);
+
+-- Precio propio de un almacén para un producto. Si no hay fila, vale el precio general.
+CREATE TABLE IF NOT EXISTS catalogo_precios (
+  catalogo_id INTEGER NOT NULL REFERENCES catalogo(id) ON DELETE CASCADE,
+  almacen_id INTEGER NOT NULL REFERENCES almacenes(id) ON DELETE CASCADE,
+  precio NUMERIC(14,2) NOT NULL,
+  PRIMARY KEY (catalogo_id, almacen_id)
+);
+
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS catalogo_id INTEGER REFERENCES catalogo(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS productos_catalogo_unico ON productos (almacen_id, catalogo_id)
+  WHERE catalogo_id IS NOT NULL;
+
+-- Ajustes generales del sistema (por ahora: si el catálogo general está activo).
+CREATE TABLE IF NOT EXISTS ajustes (
+  clave TEXT PRIMARY KEY,
+  valor TEXT,
+  actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ===================== CATEGORÍAS Y VARIANTES =====================
+-- Categorías para ordenar el catálogo y ver reportes («Iluminación», «Láminas», «WPC»…).
+CREATE TABLE IF NOT EXISTS categorias (
+  id SERIAL PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  nombre_clave TEXT GENERATED ALWAYS AS (
+    lower(translate(regexp_replace(btrim(nombre), '\s+', ' ', 'g'), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))
+  ) STORED,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS categorias_nombre_unico ON categorias (nombre_clave);
+
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS categoria_id INTEGER REFERENCES categorias(id) ON DELETE SET NULL;
+-- Variantes: un producto base («LAMINA NACIONAL», «LED 12W RED/INC») con variantes («BLANCO»,
+-- «MÁRMOL PLATA»; «MERCURY», «KERNEL», «TITANIO»). Cada variante es un producto del catálogo
+-- con su propio inventario, costo y precio; su nombre es «base + variante».
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS base TEXT;
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS variante TEXT;
+CREATE INDEX IF NOT EXISTS idx_catalogo_categoria ON catalogo (categoria_id);

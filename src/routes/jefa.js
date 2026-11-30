@@ -10,6 +10,7 @@ const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados } = requi
 const { resumenCajas } = require('../lib/cajas');
 const { sugerirRepetidos, unificarProductos } = require('../lib/unificar');
 const { contarRepetidos } = require('../lib/productos');
+const catalogo = require('../lib/catalogo');
 const historial = require('../lib/historial');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
@@ -326,6 +327,7 @@ function consultaProductos(req, extra = {}) {
         : `${fechaTexto(rango.desde)} al ${fechaTexto(rango.hasta)}`,
     buscar: String(req.query.buscar || '').trim().slice(0, 80),
     orden: ['unidades', 'vendido', 'ganancia', 'nombre'].includes(req.query.orden) ? req.query.orden : 'unidades',
+    categoria: /^(\d+|sin)$/.test(String(req.query.categoria || '')) ? String(req.query.categoria) : '',
     ...extra,
   };
 }
@@ -334,7 +336,7 @@ function consultaProductos(req, extra = {}) {
 function enlaceProductos(base, actual, cambios = {}) {
   const v = { ...actual, ...cambios };
   const qs = new URLSearchParams();
-  for (const k of ['desde', 'hasta', 'almacen', 'region', 'buscar', 'orden', 'nombre', 'agrupar']) {
+  for (const k of ['desde', 'hasta', 'almacen', 'region', 'buscar', 'orden', 'nombre', 'agrupar', 'categoria']) {
     if (v[k] !== undefined && v[k] !== null && v[k] !== '' && v[k] !== 'todos' && v[k] !== 'todas') qs.set(k, v[k]);
   }
   const s = qs.toString();
@@ -350,12 +352,15 @@ router.get('/productos', async (req, res) => {
     almacenes: sedes.ids,
     buscar: c.buscar,
     orden: c.orden,
+    categoria: c.categoria,
   });
   const actual = { ...c, almacen: sedes.almacenFiltro, region: sedes.regionFiltro };
+  const { rows: categorias } = await pool.query('SELECT id, nombre FROM categorias ORDER BY nombre');
   res.render('jefa/productos', {
     ...sedes,
     ...c,
     ...datos,
+    categorias,
     atajos: historial.atajos(c.hoy),
     enlace: (cambios) => enlaceProductos('/jefa/productos', actual, cambios),
     enlaceProducto: (nombre) =>
@@ -363,6 +368,39 @@ router.get('/productos', async (req, res) => {
     enlaceExcel: enlaceProductos('/jefa/productos/excel', actual),
     activo: 'productos',
   });
+});
+
+// ======================= POR CATEGORÍA =======================
+
+async function datosCategorias(req) {
+  const sedes = await alcanceSedes(req);
+  const c = consultaProductos(req);
+  const datos = await historial.ventasPorCategoria(pool, { desde: c.desde, hasta: c.hasta, almacenes: sedes.ids });
+  return { sedes, c, datos };
+}
+
+router.get('/categorias', async (req, res) => {
+  const { sedes, c, datos } = await datosCategorias(req);
+  const actual = { ...c, almacen: sedes.almacenFiltro, region: sedes.regionFiltro, buscar: '', orden: '', categoria: '' };
+  const { rows: activo } = await pool.query("SELECT valor FROM ajustes WHERE clave = 'catalogo_activo'");
+  res.render('jefa/categorias', {
+    ...sedes,
+    ...c,
+    ...datos,
+    catalogoActivo: activo.length && activo[0].valor === 'si',
+    atajos: historial.atajos(c.hoy),
+    enlace: (cambios) => enlaceProductos('/jefa/categorias', actual, cambios),
+    enlaceCategoria: (id) => enlaceProductos('/jefa/productos', actual, { categoria: id === null ? 'sin' : id }),
+    enlaceExcel: enlaceProductos('/jefa/categorias/excel', actual),
+    activo: 'productos',
+  });
+});
+
+router.get('/categorias/excel', async (req, res) => {
+  const { sedes, c, datos } = await datosCategorias(req);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="ventas_por_categoria_${c.desde}_a_${c.hasta}.xlsx"`);
+  res.send(historial.categoriasExcel(datos, { desde: c.desde, hasta: c.hasta, alcance: sedes.alcance }));
 });
 
 router.get('/productos/excel', async (req, res) => {
@@ -374,6 +412,7 @@ router.get('/productos/excel', async (req, res) => {
     almacenes: sedes.ids,
     buscar: c.buscar,
     orden: c.orden,
+    categoria: c.categoria,
   });
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="ventas_por_producto_${c.desde}_a_${c.hasta}.xlsx"`);
@@ -965,7 +1004,7 @@ router.post('/importar/revisar', subida.single('archivo'), async (req, res) => {
 
   let revision;
   try {
-    revision = await revisarInventario(pool, almacenId, req.file.buffer);
+    revision = await revisarInventario(pool, almacenId, req.file.buffer, { soloExistentes: await catalogo.catalogoActivo(pool) });
   } catch (err) {
     return res.redirect(
       '/jefa/importar?error=' + encodeURIComponent('No pude leer el archivo. ¿Es un Excel (.xlsx) o un CSV?')
@@ -1005,7 +1044,8 @@ router.post('/importar/aplicar', async (req, res) => {
   }
 
   try {
-    const { creados, actualizados } = await aplicarInventario(pool, {
+    const { creados, actualizados, omitidos } = await aplicarInventario(pool, {
+      soloExistentes: await catalogo.catalogoActivo(pool),
       usuarioId: req.session.usuario.id,
       almacenId,
       filas,
@@ -1015,7 +1055,10 @@ router.post('/importar/aplicar', async (req, res) => {
     });
     res.redirect(
       `/jefa/importar?almacen=${almacenId}&ok=` +
-        encodeURIComponent(`Listo: ${creados} producto(s) nuevo(s) y ${actualizados} actualizado(s).`)
+        encodeURIComponent(
+          `Listo: ${creados} producto(s) nuevo(s) y ${actualizados} actualizado(s).` +
+            (omitidos ? ` ${omitidos} no están en el catálogo general y se omitieron.` : '')
+        )
     );
   } catch (err) {
     console.error('Error importando inventario:', err);
@@ -1087,6 +1130,13 @@ router.post('/admin/almacenes', soloAdmin, async (req, res) => {
        es_bodega = EXCLUDED.es_bodega, bodega_de = EXCLUDED.bodega_de`,
     [nombre.trim(), region_id || null, papelValido(papel), esBodega, esBodega ? Number(bodega_de) : null]
   );
+  // Con el catálogo general activo, el almacén nuevo nace con todos los productos (en cero).
+  try {
+    const { rows } = await pool.query('SELECT id FROM almacenes WHERE nombre = $1', [nombre.trim()]);
+    if (rows.length) await catalogo.prepararAlmacen(pool, rows[0].id, { usuarioId: req.session.usuario.id });
+  } catch (err) {
+    console.error('Catálogo para el almacén nuevo:', err);
+  }
   res.redirect(
     '/jefa/admin?ok=' +
       encodeURIComponent(esBodega ? 'Bodega creada y enlazada. Su almacén ya la ve en su pestaña «Bodega».' : 'Almacén guardado.')
