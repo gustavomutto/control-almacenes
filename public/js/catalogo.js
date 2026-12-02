@@ -20,7 +20,6 @@
   const cuerpo = tabla.querySelector('tbody');
   const buscador = $('#buscarProducto');
   const verQuitados = $('#verQuitados');
-  const filtroCategoria = $('#filtroCategoria');
   const conteo = $('#conteoCatalogo');
   const aviso = $('#avisoCatalogo');
   const formNuevo = $('#formProducto');
@@ -41,9 +40,8 @@
     const partes = plano(buscador ? buscador.value : '').split(/\s+/).filter(Boolean);
     return items.filter((p) => {
       if (!p.activo && !(verQuitados && verQuitados.checked)) return false;
-      if (filtroCategoria && filtroCategoria.value && (p.categoria || '') !== (filtroCategoria.value === '—' ? '' : filtroCategoria.value)) return false;
       if (partes.length === 0) return true;
-      const texto = plano(p.nombre + ' ' + p.unidad + ' ' + (p.categoria || ''));
+      const texto = plano(p.nombre + ' ' + p.unidad);
       return partes.every((t) => texto.indexOf(t) !== -1);
     });
   }
@@ -70,9 +68,7 @@
     html += '<td class="n">' + (p.controla_stock ? nfCant.format(p.existencias) : '—') + '</td>';
     html += celdaEntrada(p);
     html += '<td class="n acciones">';
-    if (C.soloEntradas) {
-      // Catálogo general: el nombre y el precio los maneja la administración.
-    } else if (p.activo) {
+    if (p.activo) {
       html += '<button class="btn linea mini" type="button" data-accion="editar">Editar</button> ';
       html += '<button class="btn peligro mini" type="button" data-accion="quitar">Quitar</button>';
     } else {
@@ -332,7 +328,6 @@
     });
   }
   if (verQuitados) verQuitados.addEventListener('change', pintar);
-  if (filtroCategoria) filtroCategoria.addEventListener('change', pintar);
 
   pintar();
 })();

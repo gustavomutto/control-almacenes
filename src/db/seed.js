@@ -89,7 +89,12 @@ async function seed() {
       credenciales.push({ usuario: 'inventario', password: pass, rol: 'inventario, sin dinero' });
     }
 
-    for (const nombre of ALMACENES) {
+    // Los almacenes de SEED_ALMACENES se crean solo la primera vez, con la base vacía. Después
+    // se manejan en «Almacenes y usuarios»: si no, renombrar uno hacía que el siguiente
+    // despliegue creara otro vacío con el nombre viejo.
+    const { rows: hayAlmacenes } = await client.query('SELECT 1 FROM almacenes LIMIT 1');
+    const almacenesIniciales = hayAlmacenes.length ? [] : ALMACENES;
+    for (const nombre of almacenesIniciales) {
       let almacenId;
       const { rows } = await client.query('SELECT id FROM almacenes WHERE nombre = $1', [nombre]);
       if (rows.length > 0) {

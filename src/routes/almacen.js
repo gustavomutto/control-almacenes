@@ -17,7 +17,6 @@ const { movimientoDelDia, ultimosDias, movimientoExcel } = require('../lib/movim
 const { inventarioExcel } = require('../lib/importar');
 const { revisarInventario, aplicarInventario, filasParaFormulario } = require('../lib/inventario');
 const { limpiarNombre, buscarPorNombre } = require('../lib/productos');
-const { catalogoActivo, MENSAJE_BLOQUEO } = require('../lib/catalogo');
 const {
   listarRapidos,
   rapidosParaVender,
@@ -46,11 +45,6 @@ router.use(async (req, res, next) => {
     res.locals.bodega = req.session.usuario.almacenId ? await bodegaDe(req.session.usuario.almacenId) : null;
   } catch (err) {
     res.locals.bodega = null;
-  }
-  try {
-    res.locals.catalogoGeneral = await catalogoActivo(pool);
-  } catch (err) {
-    res.locals.catalogoGeneral = false;
   }
   next();
 });
@@ -81,27 +75,18 @@ function comoFila(p) {
     existencias: Number(p.existencias),
     controla_stock: p.controla_stock,
     activo: p.activo,
-    categoria: p.categoria || null,
   };
 }
 
 async function leerProducto(id) {
-  const { rows } = await pool.query(
-    `SELECT p.*, g.nombre AS categoria FROM productos p
-       LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
-      WHERE p.id = $1`,
-    [id]
-  );
+  const { rows } = await pool.query('SELECT * FROM productos WHERE id = $1', [id]);
   return rows.length === 0 ? null : comoFila(rows[0]);
 }
 
 async function catalogoDe(almacenId) {
-  const { rows } = await pool.query(
-    `SELECT p.*, g.nombre AS categoria FROM productos p
-       LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
-      WHERE p.almacen_id = $1 ORDER BY p.activo DESC, p.nombre`,
-    [almacenId]
-  );
+  const { rows } = await pool.query('SELECT * FROM productos WHERE almacen_id = $1 ORDER BY activo DESC, nombre', [
+    almacenId,
+  ]);
   return rows.map(comoFila);
 }
 
@@ -120,13 +105,6 @@ function verdadero(v) {
 function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos = [] }) {
   const pasos = [...previos, express.json()];
 
-  // Con el catálogo general activo, crear, renombrar, cambiar precio, quitar o devolver se
-  // hace desde la administración. Anotar lo que entró sí se puede.
-  const bloqueo = async (req, res, next) => {
-    if (await catalogoActivo(pool)) return responder(req, res, { destino, error: MENSAJE_BLOQUEO });
-    next();
-  };
-
   function fallo(req, res, err) {
     const error = err && err.code === '23505' ? 'Ya hay otro producto con ese nombre.' : err.message;
     responder(req, res, { destino, error });
@@ -135,7 +113,7 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
   // Agregar. Si en ESTE almacén ya existe uno con ese nombre —escrito como sea: «TUBO 1/2»,
   // «tubo 1/2»— no se crea otro: se actualiza ese, y sus existencias no se tocan (para eso
   // está «Entró»). Si estaba quitado del catálogo, vuelve.
-  router.post(prefijo, pasos, bloqueo, async (req, res) => {
+  router.post(prefijo, pasos, async (req, res) => {
     try {
       const nombre = limpiarNombre(req.body.nombre);
       if (!nombre) return responder(req, res, { destino, error: 'El producto necesita un nombre.' });
@@ -193,7 +171,7 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
 
   // Editar sin tocar nada del pasado: las facturas ya hechas guardan su propia copia de la
   // descripción y del precio, así que cambiar el nombre o el precio aquí no las altera.
-  router.post(`${prefijo}/:id/editar`, pasos, bloqueo, async (req, res) => {
+  router.post(`${prefijo}/:id/editar`, pasos, async (req, res) => {
     try {
       const nombre = limpiarNombre(req.body.nombre);
       if (!nombre) return responder(req, res, { destino, error: 'El producto necesita un nombre.' });
@@ -269,7 +247,7 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
 
   // «Quitar» NO borra el producto: lo desactiva. Así las facturas viejas conservan su
   // descripción, su cantidad y su total, y el producto se puede devolver cuando vuelva.
-  router.post(`${prefijo}/:id/eliminar`, pasos, bloqueo, async (req, res) => {
+  router.post(`${prefijo}/:id/eliminar`, pasos, async (req, res) => {
     try {
       const { rows } = await pool.query(
         'UPDATE productos SET activo = false, actualizado_en = now() WHERE id = $1 AND almacen_id = $2 RETURNING id, nombre',
@@ -290,7 +268,7 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
     }
   });
 
-  router.post(`${prefijo}/:id/activar`, pasos, bloqueo, async (req, res) => {
+  router.post(`${prefijo}/:id/activar`, pasos, async (req, res) => {
     try {
       // Devolverlo no puede dejar dos activos con el mismo nombre (por ejemplo, un repetido
       // que se juntó con otro y quedó quitado).
@@ -1445,7 +1423,7 @@ router.post('/productos/importar', subida.single('archivo'), async (req, res) =>
 
   let revision;
   try {
-    revision = await revisarInventario(pool, almacenId, req.file.buffer, { soloExistentes: res.locals.catalogoGeneral });
+    revision = await revisarInventario(pool, almacenId, req.file.buffer);
   } catch (err) {
     return res.redirect(
       '/almacen/productos?error=' + encodeURIComponent('No pude leer el archivo. ¿Es un Excel (.xlsx) o un CSV?')
@@ -1480,8 +1458,7 @@ router.post('/productos/importar/aplicar', async (req, res) => {
   }
 
   try {
-    const { creados, actualizados, omitidos } = await aplicarInventario(pool, {
-      soloExistentes: await catalogoActivo(pool),
+    const { creados, actualizados } = await aplicarInventario(pool, {
       usuarioId: req.session.usuario.id,
       almacenId,
       filas,
@@ -1490,7 +1467,7 @@ router.post('/productos/importar/aplicar', async (req, res) => {
     });
     res.redirect(
       '/almacen/productos?ok=' +
-        encodeURIComponent(`Listo: ${creados} producto(s) nuevo(s) y ${actualizados} actualizado(s).` + (omitidos ? ` ${omitidos} no están en el catálogo y se omitieron.` : ''))
+        encodeURIComponent(`Listo: ${creados} producto(s) nuevo(s) y ${actualizados} actualizado(s).`)
     );
   } catch (err) {
     console.error('Error importando inventario del almacén:', err);
@@ -1560,7 +1537,7 @@ router.post('/bodega/importar', conBodega, subida.single('archivo'), async (req,
 
   let revision;
   try {
-    revision = await revisarInventario(pool, req.bodega.id, req.file.buffer, { soloExistentes: res.locals.catalogoGeneral });
+    revision = await revisarInventario(pool, req.bodega.id, req.file.buffer);
   } catch (err) {
     return res.redirect('/almacen/bodega?error=' + encodeURIComponent('No pude leer el archivo.'));
   }
@@ -1591,8 +1568,7 @@ router.post('/bodega/importar/aplicar', conBodega, async (req, res) => {
     return res.redirect('/almacen/bodega?error=' + encodeURIComponent('Se perdió la vista previa.'));
   }
   try {
-    const { creados, actualizados, omitidos } = await aplicarInventario(pool, {
-      soloExistentes: await catalogoActivo(pool),
+    const { creados, actualizados } = await aplicarInventario(pool, {
       usuarioId: req.session.usuario.id,
       almacenId: req.bodega.id,
       filas,
@@ -1600,7 +1576,7 @@ router.post('/bodega/importar/aplicar', conBodega, async (req, res) => {
       conCosto: false,
     });
     res.redirect(
-      '/almacen/bodega?ok=' + encodeURIComponent(`Listo: ${creados} nuevo(s) y ${actualizados} actualizado(s).` + (omitidos ? ` ${omitidos} no están en el catálogo y se omitieron.` : ''))
+      '/almacen/bodega?ok=' + encodeURIComponent(`Listo: ${creados} nuevo(s) y ${actualizados} actualizado(s).`)
     );
   } catch (err) {
     res.redirect('/almacen/bodega?error=' + encodeURIComponent('No se pudo guardar: ' + err.message));

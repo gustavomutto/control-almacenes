@@ -72,24 +72,20 @@ async function datosExistencias(req) {
   const filtro = ['cero', 'negativos', 'con'].includes(req.query.filtro) ? req.query.filtro : '';
   const buscar = String(req.query.buscar || '').trim().slice(0, 80);
   const conQuitados = req.query.quitados === '1';
-  const categoria = /^(\d+|sin)$/.test(String(req.query.categoria || '')) ? String(req.query.categoria) : '';
-  const { rows: categorias } = await pool.query('SELECT id, nombre FROM categorias ORDER BY nombre');
   const datos = sel.ids.length
-    ? await kardex.existencias(pool, { almacenIds: sel.ids, buscar, filtro, conQuitados, categoria })
+    ? await kardex.existencias(pool, { almacenIds: sel.ids, buscar, filtro, conQuitados })
     : { productos: [], totales: { productos: 0, con: 0, cero: 0, negativos: 0, unidades: 0 } };
-  return { sedes, sel, filtro, buscar, conQuitados, datos, categoria, categorias };
+  return { sedes, sel, filtro, buscar, conQuitados, datos };
 }
 
 router.get('/', async (req, res) => {
-  const { sedes, sel, filtro, buscar, conQuitados, datos, categoria, categorias } = await datosExistencias(req);
-  const actual = { almacen: sel.elegido, filtro, buscar, quitados: conQuitados ? '1' : '', categoria };
+  const { sedes, sel, filtro, buscar, conQuitados, datos } = await datosExistencias(req);
+  const actual = { almacen: sel.elegido, filtro, buscar, quitados: conQuitados ? '1' : '' };
   res.render('inventario/existencias', comun(req, sedes, {
     sel,
     filtro,
     buscar,
     conQuitados,
-    categoria,
-    categorias,
     ...datos,
     hoy: hoyISO(),
     enlace: (c) => enlace('/inventario', { ...actual, ...c }),
@@ -185,11 +181,8 @@ router.get('/producto/:id', async (req, res) => {
 
 async function productosPara(almacenId) {
   const { rows } = await pool.query(
-    `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, g.nombre AS categoria
-       FROM productos p
-       LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
-      WHERE p.almacen_id = $1 AND p.activo = true AND p.controla_stock = true
-      ORDER BY g.nombre NULLS LAST, p.nombre`,
+    `SELECT id, nombre, unidad, existencias::float8 AS existencias
+       FROM productos WHERE almacen_id = $1 AND activo = true AND controla_stock = true ORDER BY nombre`,
     [almacenId]
   );
   return rows;

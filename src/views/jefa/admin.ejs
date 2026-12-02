@@ -38,9 +38,10 @@
       <tbody>
         <% almacenes.forEach(a => { %>
           <tr>
-            <td><b><%= a.nombre %></b></td>
-            <td colspan="2">
+            <td colspan="3">
               <form method="post" action="/jefa/admin/almacenes/<%= a.id %>/actualizar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <input type="text" name="nombre" value="<%= a.nombre %>" required maxlength="80" title="Nombre del almacén"
+                       style="padding:6px 8px;border:1px solid var(--line);border-radius:5px;font-weight:700;min-width:180px">
                 <select name="region_id" style="padding:6px 8px;border:1px solid var(--line);border-radius:5px">
                   <option value="">Sin sede</option>
                   <% regiones.forEach(r => { %>

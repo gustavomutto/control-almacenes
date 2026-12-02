@@ -1,6 +1,3 @@
-<% if (modoPrueba) { %>
-<div class="franja-prueba">COPIA DE PRUEBA — lo que hagas aquí no afecta los almacenes reales</div>
-<% } %>
 <header class="barra">
   <div class="marca">
     <strong><%= usuario.rol === 'almacen' ? usuario.almacenNombre : 'Control de almacenes' %></strong>
@@ -31,7 +28,6 @@
       <a href="/jefa/costos" class="<%= activo === 'costos' ? 'activo' : '' %>">Costos</a>
       <a href="/jefa/traslados" class="<%= activo === 'traslados' ? 'activo' : '' %>">Traslados</a>
       <a href="/jefa/bodegas" class="<%= activo === 'bodegas' ? 'activo' : '' %>">Bodega</a>
-      <a href="/jefa/catalogo" class="<%= activo === 'catalogo' ? 'activo' : '' %>">Catálogo</a>
       <a href="/inventario" class="<%= String(activo).startsWith('inv-') ? 'activo' : '' %>">Inventario</a>
       <a href="/jefa/importar" class="<%= activo === 'importar' ? 'activo' : '' %>">Subir Excel</a>
       <a href="/jefa/reparar" class="<%= activo === 'reparar' ? 'activo' : '' %>">Reparar</a>

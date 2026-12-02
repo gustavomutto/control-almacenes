@@ -11,7 +11,6 @@ const authRoutes = require('./routes/auth');
 const almacenRoutes = require('./routes/almacen');
 const jefaRoutes = require('./routes/jefa');
 const inventarioRoutes = require('./routes/inventario');
-const catalogoRoutes = require('./routes/catalogo');
 const { requireLogin } = require('./middleware/auth');
 
 const app = express();
@@ -33,8 +32,6 @@ const SELLO =
   process.env.RAILWAY_GIT_COMMIT_SHA ||
   crypto.randomBytes(6).toString('hex');
 app.locals.v = SELLO.slice(0, 12);
-// En la copia de prueba se ve una franja roja en todas las pantallas, para no confundirla con la real.
-app.locals.modoPrueba = Boolean(process.env.MODO_PRUEBA);
 
 app.use(
   express.static(path.join(__dirname, '..', 'public'), {
@@ -93,7 +90,6 @@ app.use((req, res, next) => {
 
 app.use('/', authRoutes);
 app.use('/almacen', requireLogin(['almacen']), almacenRoutes);
-app.use('/jefa/catalogo', requireLogin(['jefa', 'admin']), catalogoRoutes);
 app.use('/jefa', requireLogin(['jefa', 'admin']), jefaRoutes);
 // Inventario: existencias, kardex, entradas, salidas, conteos y traslados. Sin dinero.
 app.use('/inventario', requireLogin(['inventario', 'jefa', 'admin']), inventarioRoutes);

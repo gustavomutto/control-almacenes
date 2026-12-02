@@ -4,7 +4,9 @@
 //  2. Identifica los almacenes ORIGINALES por su usuario (almacen1..almacen4), no por el
 //     nombre, para no depender de acentos ni codificación.
 //  3. Elimina almacenes duplicados VACÍOS que se hayan creado con los nombres nuevos.
-//  4. Renombra los originales y los agrupa en Valledupar.
+//  4. Renombra los originales y los agrupa en Valledupar, SOLO si todavía tienen el nombre por
+//     defecto («Almacén 1»…). Si alguien ya les cambió el nombre (en «Almacenes y usuarios»),
+//     no se toca: antes, cada despliegue les devolvía el nombre de esta lista.
 //  5. Deja PVC La 11 imprimiendo en ticket POS 80mm y los demás en hoja carta.
 //  6. Borra de una sola vez los datos de prueba del sistema anterior (ventas/materiales).
 require('dotenv').config();
@@ -43,6 +45,10 @@ async function run() {
       }
       const origId = orig.rows[0].id;
       const origNombre = orig.rows[0].nombre;
+      if (!/^almac[eé]n\s*\d+$/i.test(String(origNombre).trim())) {
+        console.log(`(sin cambios) ${login}: se queda como "${origNombre}"`);
+        continue;
+      }
 
       // Duplicados creados por error con el nombre nuevo: se eliminan solo si están vacíos.
       const dup = await client.query('SELECT id FROM almacenes WHERE nombre = $1 AND id <> $2', [nombreNuevo, origId]);
