@@ -185,8 +185,11 @@ router.get('/producto/:id', async (req, res) => {
 
 async function productosPara(almacenId) {
   const { rows } = await pool.query(
-    `SELECT id, nombre, unidad, existencias::float8 AS existencias
-       FROM productos WHERE almacen_id = $1 AND activo = true AND controla_stock = true ORDER BY nombre`,
+    `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, g.nombre AS categoria
+       FROM productos p
+       LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
+      WHERE p.almacen_id = $1 AND p.activo = true AND p.controla_stock = true
+      ORDER BY g.nombre NULLS LAST, p.nombre`,
     [almacenId]
   );
   return rows;

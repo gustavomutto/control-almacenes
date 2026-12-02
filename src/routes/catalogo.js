@@ -301,10 +301,12 @@ router.post('/activar', async (req, res) => {
     return volver(res, '/jefa/catalogo?ver=activar', { error: 'Escribe ACTIVAR para confirmar.' });
   }
   try {
-    const r = await cat.activar(pool, { usuarioId: req.session.usuario.id, aplicar: true });
+    const r = await cat.activar(pool, { usuarioId: req.session.usuario.id, aplicar: true, enCero: req.body.en_cero === '1' });
     delete req.session.catalogoSimulacion;
     volver(res, '/jefa/catalogo?ver=activar', {
-      ok: `¡Catálogo general activo! Enlazados ${r.enlazados}, juntados ${r.juntados}, creados en cero ${r.creados}, quitados ${r.quitados}.`,
+      ok:
+        `¡Catálogo general activo! Enlazados ${r.enlazados}, juntados ${r.juntados}, creados en cero ${r.creados}, quitados ${r.quitados}.` +
+        (r.enCero !== undefined ? ` Todo quedó en 0 (${r.enCero} producto(s) ajustados): ya se pueden ingresar las cantidades.` : ''),
     });
   } catch (err) {
     console.error('Catálogo, activar:', err);

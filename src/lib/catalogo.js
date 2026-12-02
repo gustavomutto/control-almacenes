@@ -798,7 +798,7 @@ async function borrarAlias(pool, clave) {
 
 // ---------------------------------------------------------------- activar
 
-async function activar(pool, { usuarioId, aplicar }) {
+async function activar(pool, { usuarioId, aplicar, enCero = false }) {
   const sit = await situacion(pool);
   if (sit.items.length === 0) throw new Error('El catálogo está vacío: primero sube el Excel con los productos.');
   if (aplicar && sit.pendientes.length) {
@@ -808,6 +808,7 @@ async function activar(pool, { usuarioId, aplicar }) {
   try {
     await client.query('BEGIN');
     const r = await sincronizar(client, { usuarioId });
+    if (enCero) r.enCero = await todoEnCero(client, { usuarioId });
     if (aplicar) {
       await ponerAjuste(client, 'catalogo_activo', 'si');
       await ponerAjuste(client, 'catalogo_activado_en', new Date().toISOString());
@@ -824,6 +825,24 @@ async function activar(pool, { usuarioId, aplicar }) {
   } finally {
     client.release();
   }
+}
+
+// Inventario inicial: todos los productos del catálogo quedan en 0 en todos los almacenes,
+// para que la gente de inventario ingrese las cantidades contadas. Cada cambio queda en el kardex.
+async function todoEnCero(client, { usuarioId }) {
+  const { rows } = await client.query(
+    `SELECT id, existencias::float8 AS e FROM productos
+      WHERE activo AND catalogo_id IS NOT NULL AND existencias <> 0`
+  );
+  for (const p of rows) {
+    await client.query('UPDATE productos SET existencias = 0, actualizado_en = now() WHERE id = $1', [p.id]);
+    await client.query(
+      `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por)
+       VALUES ($1, 'ajuste', $2, 'Inventario inicial del catálogo general: arranca en 0', $3)`,
+      [p.id, -p.e, usuarioId || null]
+    );
+  }
+  return rows.length;
 }
 
 // Volver atrás: los almacenes pueden otra vez crear y editar sus productos. No deshace lo que
@@ -1087,6 +1106,13 @@ function leerQuitar(hoja) {
   return crudas.map((f) => limpiarNombre(f[col])).filter(Boolean);
 }
 
+// «PLATA,MARMOL, EJECUTIVO» → ['PLATA','MARMOL','EJECUTIVO']. «NO TIENEN COLOR», «N/A» o vacío → [].
+function partirVariantes(texto) {
+  const t = String(texto || '').trim();
+  if (!t || /^(no\b|n\/a$|na$|ninguno|ninguna|sin\b|-$)/i.test(t)) return [];
+  return [...new Set(t.split(/\s*[,;|\/]\s*/).map((x) => limpiarNombre(x).toUpperCase()).filter(Boolean))];
+}
+
 function leerHojaCatalogo(hoja, almacenes) {
   if (!hoja) return { filas: [], errores: ['El archivo no tiene hojas.'] };
   const crudas = XLSX.utils.sheet_to_json(hoja, { defval: '', raw: true });
@@ -1098,6 +1124,8 @@ function leerHojaCatalogo(hoja, almacenes) {
     categoria: buscar('categoria', 'categorias', 'grupo', 'linea'),
     base: buscar('producto base', 'base'),
     variante: buscar('variante', 'referencia', 'proveedor', 'marca'),
+    // Varias variantes en una celda, separadas por coma: «PLATA,MARMOL,EJECUTIVO,BLANCO».
+    variantes: buscar('color', 'colores', 'variantes', 'marcas', 'referencias', 'acabados'),
     unidad: buscar('unidad', 'medida'),
     venta: buscar('precio venta', 'precio de venta', 'precio', 'venta'),
     costo: buscar('precio costo', 'precio de costo', 'costo'),
@@ -1116,7 +1144,19 @@ function leerHojaCatalogo(hoja, almacenes) {
   const filas = [];
   const errores = [];
   const vistos = new Map();
+  // Una fila con «PLATA,MARMOL,BLANCO» en la columna de variantes se vuelve una fila por cada una.
+  const expandidas = [];
   crudas.forEach((f, i) => {
+    const lista = col.variantes ? partirVariantes(f[col.variantes]) : [];
+    if (!lista.length) return expandidas.push({ f, i });
+    const base = limpiarNombre(col.base ? f[col.base] || f[col.nombre] : f[col.nombre]);
+    for (const v of lista) expandidas.push({ f: { ...f, [col.base || '__base']: base, [col.variante || '__variante']: v }, i });
+  });
+  if (col.variantes) {
+    if (!col.base) col.base = '__base';
+    if (!col.variante) col.variante = '__variante';
+  }
+  expandidas.forEach(({ f, i }) => {
     const fila = i + 2;
     const base = col.base ? limpiarNombre(f[col.base]) : '';
     const variante = col.variante ? limpiarNombre(f[col.variante]) : '';
@@ -1311,6 +1351,7 @@ async function aplicarCatalogo(pool, { filas, quitar, quitarNoVienen = false, us
 }
 
 module.exports = {
+  partirVariantes,
   componerNombre,
   listarCategorias,
   crearCategoria,

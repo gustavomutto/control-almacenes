@@ -346,6 +346,11 @@
         <% } %>
         <form method="post" action="/jefa/catalogo/activar" data-lento style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end"
               onsubmit="return confirm('¿Activar el catálogo general en TODOS los almacenes?')">
+          <label class="check" style="flex-basis:100%">
+            <input type="checkbox" name="en_cero" value="1">
+            <span><b>Empezar todas las existencias en 0</b> en todos los almacenes. Las cantidades las ingresa después
+              inventario (Conteo físico o Entradas). Si no lo marcas, cada almacén conserva las que ya tenía.</span>
+          </label>
           <label class="campo">Escribe ACTIVAR para confirmar <input type="text" name="confirmar" autocomplete="off" <%= totalPend ? 'disabled' : '' %>></label>
           <button class="btn cobrar" type="submit" <%= totalPend || !sit.items.length ? 'disabled' : '' %>>Activar el catálogo general</button>
         </form>
