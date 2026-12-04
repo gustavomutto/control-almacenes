@@ -24,7 +24,12 @@
         <label class="campo">Precio de venta (general) <input type="number" name="precio_venta" min="0" step="1" value="<%= item.precio_venta %>" required></label>
         <label class="campo">Precio de costo <input type="number" name="precio_costo" min="0" step="1" value="<%= item.precio_costo %>"></label>
         <label class="check" style="align-self:end"><input type="checkbox" name="controla_stock" value="1" <%= item.controla_stock ? 'checked' : '' %>> Descuenta inventario al vender</label>
+        <label class="check" style="align-self:end"><input type="checkbox" name="usa_color" value="1" <%= item.usa_color ? 'checked' : '' %>> Se vende por color</label>
+        <label class="campo" style="grid-column:2/-1">Colores con los que arranca cada almacén <small>(separados por coma)</small>
+          <input type="text" name="colores" value="<%= (item.colores || []).join(', ') %>" placeholder="Ej: BLANCO, MARMOL, PLATA, EJECUTIVO"></label>
       </div>
+      <p class="ayuda" style="margin:8px 0 0">«Se vende por color»: un solo producto, un precio y un inventario; al facturar se escoge
+        el color para que en bodega sepan qué entregar. Cada almacén ajusta su lista en Productos → Colores.</p>
       <label class="campo" style="margin-top:12px">Otros nombres (cómo lo tenían los almacenes; separados por |)
         <input type="text" name="otros" value="<%= item.otros %>">
       </label>
@@ -32,7 +37,7 @@
       <h3 style="margin-top:20px">Por almacén</h3>
       <div class="tabla-scroll-x">
       <table class="tabla">
-        <thead><tr><th>Almacén</th><th class="n">Existencias</th><th class="n">Precio propio (vacío = <%= fmt(item.precio_venta) %>)</th><th></th></tr></thead>
+        <thead><tr><th>Almacén</th><th class="n">Existencias</th><th class="n">Precio propio (vacío = <%= fmt(item.precio_venta) %>)</th><% if (item.usa_color) { %><th>Colores del almacén</th><% } %><th></th></tr></thead>
         <tbody>
           <% item.sedes.forEach(s => { %>
             <tr>
@@ -40,6 +45,7 @@
               <td class="n"><%= s.existencias === null ? (estado.activo ? 'no lo tiene' : '—') : fmtCant(s.existencias) %></td>
               <td class="n"><input class="in n" style="width:130px" type="number" min="0" step="1" name="precio_almacen[a<%= s.almacenId %>]"
                          value="<%= s.precioPropio === null ? '' : s.precioPropio %>" placeholder="<%= item.precio_venta %>"></td>
+              <% if (item.usa_color) { %><td><small><%= (s.colores || item.colores || []).join(', ') || '—' %><%= s.colores ? '' : ' (los del catálogo)' %></small></td><% } %>
               <td class="n"><% if (s.productoId) { %><a class="btn linea mini" href="/inventario/producto/<%= s.productoId %>">Kardex</a><% } %></td>
             </tr>
           <% }) %>
@@ -67,6 +73,11 @@
         <%= item.base ? 'Agrega otra referencia o proveedor de este producto, con su propio costo, precio e inventario.' : 'Si este producto viene en varias referencias (colores, acabados) o de varios proveedores, escribe arriba el producto base y la variante de este, guarda, y agrega aquí las demás.' %>
       </p>
       <% if (item.base) { %>
+      <form method="post" action="/jefa/catalogo/item/<%= item.id %>/juntar-colores" style="margin:0 0 14px"
+            onsubmit="return confirm('¿Juntar todas las variantes de <%= item.base.replace(/'/g, '') %> en UN producto que se vende por color? Se suman sus existencias en cada almacén.')">
+        <button class="btn linea" type="submit">Son solo colores: juntarlas en un producto</button>
+        <span class="ayuda" style="margin:0">Para láminas, WPC, UV…: mismo precio, el color solo dice qué entregar.</span>
+      </form>
       <form method="post" action="/jefa/catalogo/item" class="rejilla tres">
         <input type="hidden" name="desde" value="/jefa/catalogo/item/<%= item.id %>">
         <input type="hidden" name="base" value="<%= item.base %>">

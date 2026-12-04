@@ -40,7 +40,7 @@ async function facturasPendientes(pool, { almacenId, buscar }) {
     `SELECT d.id, d.almacen_id, d.numero, d.fecha, d.cliente, d.total,
             SUM(i.pendiente)::float8 AS pendiente,
             COUNT(*) FILTER (WHERE i.pendiente > 0)::int AS lineas,
-            string_agg(CASE WHEN i.pendiente > 0 THEN i.descripcion || ' (' || rtrim(rtrim(i.pendiente::text, '0'), '.') || ')' END,
+            string_agg(CASE WHEN i.pendiente > 0 THEN i.descripcion || COALESCE(' · ' || i.color, '') || ' (' || rtrim(rtrim(i.pendiente::text, '0'), '.') || ')' END,
                        ', ' ORDER BY i.id) AS resumen,
             (SELECT COUNT(*) FROM entregas e WHERE e.documento_id = d.id AND e.anulada = false)::int AS entregas
        FROM documentos d JOIN documento_items i ON i.documento_id = d.id
@@ -64,7 +64,7 @@ async function cargarFactura(pool, { almacenId, documentoId }) {
   if (!rows.length) return null;
   const [items, entregas] = await Promise.all([
     pool.query(
-      `SELECT i.id, i.producto_id, i.descripcion, i.detalle, i.cantidad::float8 AS cantidad,
+      `SELECT i.id, i.producto_id, i.descripcion, i.detalle, i.color, i.cantidad::float8 AS cantidad,
               i.pendiente::float8 AS pendiente, COALESCE(p.unidad, 'unidad') AS unidad,
               COALESCE(p.controla_stock, false) AS controla_stock,
               COALESCE((SELECT SUM(el.cantidad) FROM entrega_lineas el JOIN entregas e ON e.id = el.entrega_id
@@ -108,7 +108,8 @@ async function registrarEntrega(pool, { almacenId, documentoId, lineas, recibe, 
     if (doc.anulada) throw new Error('Esa factura está anulada.');
 
     const { rows: items } = await client.query(
-      `SELECT i.id, i.producto_id, i.descripcion, i.pendiente::float8 AS pendiente, COALESCE(p.unidad,'unidad') AS unidad
+      `SELECT i.id, i.producto_id, i.descripcion || COALESCE(' · ' || i.color, '') AS descripcion,
+              i.pendiente::float8 AS pendiente, COALESCE(p.unidad,'unidad') AS unidad
          FROM documento_items i LEFT JOIN productos p ON p.id = i.producto_id
         WHERE i.documento_id = $1 AND i.id = ANY($2::int[]) FOR UPDATE OF i`,
       [documentoId, [...pedidas.keys()]]
@@ -238,7 +239,7 @@ async function cargarEntrega(pool, { entregaId, almacenIds }) {
   const [lineas, quedan] = await Promise.all([
     pool.query('SELECT *, cantidad::float8 AS cantidad FROM entrega_lineas WHERE entrega_id = $1 ORDER BY id', [entregaId]),
     pool.query(
-      `SELECT descripcion, pendiente::float8 AS pendiente FROM documento_items
+      `SELECT descripcion || COALESCE(' · ' || color, '') AS descripcion, pendiente::float8 AS pendiente FROM documento_items
         WHERE documento_id = $1 AND pendiente > 0 ORDER BY id`,
       [e.documento_id]
     ),

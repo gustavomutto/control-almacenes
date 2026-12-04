@@ -198,7 +198,13 @@ router.post('/item/:id', async (req, res) => {
     await cat.editarItem(
       pool,
       id,
-      { ...req.body, categoria: req.body.categoria === 'nueva' ? req.body.categoria_nueva : req.body.categoria, controla_stock: req.body.controla_stock ? 'si' : 'no' },
+      {
+        ...req.body,
+        categoria: req.body.categoria === 'nueva' ? req.body.categoria_nueva : req.body.categoria,
+        controla_stock: req.body.controla_stock ? 'si' : 'no',
+        usa_color: req.body.usa_color ? 'si' : 'no',
+        colores: req.body.colores === undefined ? undefined : req.body.colores,
+      },
       { usuarioId: req.session.usuario.id }
     );
     // Precios propios por almacén (vacío = precio general).
@@ -211,6 +217,20 @@ router.post('/item/:id', async (req, res) => {
     volver(res, destino, { ok: 'Guardado. Los almacenes ya lo ven así.' });
   } catch (err) {
     volver(res, destino, { error: err.message });
+  }
+});
+
+// Las variantes que solo son colores pasan a ser un producto que se vende por color.
+router.post('/item/:id/juntar-colores', async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT base FROM catalogo WHERE id = $1', [req.params.id]);
+    if (!rows.length || !rows[0].base) throw new Error('Ese producto no tiene variantes.');
+    const r = await cat.juntarEnColores(pool, { base: rows[0].base, usuarioId: req.session.usuario.id });
+    volver(res, `/jefa/catalogo/item/${r.id}`, {
+      ok: `Listo: «${r.nombre}» es un solo producto, con colores ${r.colores.join(', ')}. Se juntaron ${r.juntadas + 1} variantes y sus existencias.`,
+    });
+  } catch (err) {
+    volver(res, `/jefa/catalogo/item/${req.params.id}`, { error: err.message });
   }
 });
 

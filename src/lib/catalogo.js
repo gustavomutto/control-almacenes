@@ -17,6 +17,7 @@
    con su ajuste en el kardex), y se crean en cero los que no tenía. */
 
 const XLSX = require('xlsx');
+const { partirColores } = require('./colores');
 const { limpiarNombre, claveNombre, asegurarCandado } = require('./productos');
 const { palabras, unificarProductos } = require('./unificar');
 const { aNumero, aBooleano } = require('./importar');
@@ -203,6 +204,7 @@ async function listar(db, { buscar = '', verQuitados = false, categoria = '' } =
   const { rows: items } = await db.query(
     `SELECT c.id, c.nombre, c.unidad, c.precio_venta::float8 AS precio_venta, c.precio_costo::float8 AS precio_costo,
             c.controla_stock, c.activo, c.base, c.variante, c.categoria_id, g.nombre AS categoria,
+            c.usa_color, COALESCE(c.colores, '{}') AS colores,
             COALESCE((SELECT string_agg(a.nombre, ' | ' ORDER BY a.nombre) FROM catalogo_alias a WHERE a.catalogo_id = c.id), '') AS otros
        FROM catalogo c LEFT JOIN categorias g ON g.id = c.categoria_id
       WHERE ($1::boolean OR c.activo)
@@ -212,7 +214,7 @@ async function listar(db, { buscar = '', verQuitados = false, categoria = '' } =
   );
   const { rows: precios } = await db.query('SELECT catalogo_id, almacen_id, precio::float8 AS precio FROM catalogo_precios');
   const { rows: prods } = await db.query(
-    `SELECT id, almacen_id, catalogo_id, existencias::float8 AS existencias, precio_venta::float8 AS precio_venta
+    `SELECT id, almacen_id, catalogo_id, existencias::float8 AS existencias, precio_venta::float8 AS precio_venta, colores
        FROM productos WHERE catalogo_id IS NOT NULL AND activo`
   );
   const t = claveNombre(buscar);
@@ -228,6 +230,8 @@ async function listar(db, { buscar = '', verQuitados = false, categoria = '' } =
           precioPropio: pr ? pr.precio : null,
           existencias: prod ? prod.existencias : null,
           productoId: prod ? prod.id : null,
+          // Colores propios de ese almacén (null = usa los del catálogo).
+          colores: prod ? prod.colores : null,
         };
       });
       return {
@@ -564,7 +568,90 @@ function datosItem(d) {
     precio_venta: venta,
     precio_costo: costo,
     controla_stock: d.controla_stock === undefined ? true : aBooleano(d.controla_stock, true),
+    // undefined = no se toca.
+    usa_color: d.usa_color === undefined ? undefined : aBooleano(d.usa_color, false),
+    colores: d.colores === undefined ? undefined : partirColores(d.colores),
   };
+}
+
+// ---------------------------------------------------------------- variantes de color → un producto con colores
+
+/* Las variantes que solo son colores (LAMINA NACIONAL BLANCO, … PLATA, … MARMOL) pasan a ser UN
+   producto «LAMINA NACIONAL», con un precio y un inventario, que se vende por color. Las
+   existencias de las variantes se suman en cada almacén y sus nombres quedan como «otros
+   nombres» (un Excel viejo los sigue reconociendo). Las ventas viejas no se tocan. */
+async function juntarEnColores(pool, { base, usuarioId }) {
+  const b = limpiarNombre(base || '');
+  if (!b) throw new Error('Falta el producto base.');
+  return enTransaccion(pool, async (c) => {
+    const { rows: vars } = await c.query(
+      `SELECT * FROM catalogo WHERE activo AND base IS NOT NULL AND lower(base) = lower($1) ORDER BY id FOR UPDATE`,
+      [b]
+    );
+    if (vars.length < 2) throw new Error(`«${b}» no tiene variantes para juntar.`);
+    const precios = new Set(vars.map((v) => Number(v.precio_venta)));
+    if (precios.size > 1) {
+      throw new Error(
+        `Las variantes de «${b}» tienen precios distintos (${[...precios].map((p) => p.toLocaleString('es-CO')).join(', ')}). ` +
+          'Si de verdad cambian de precio, no son solo colores: déjalas como variantes.'
+      );
+    }
+    const [queda, ...otras] = vars;
+    const colores = partirColores(vars.map((v) => v.variante));
+    const viejos = vars.map((v) => v.nombre);
+    const costo = Math.max(...vars.map((v) => Number(v.precio_costo) || 0));
+    // El nombre «base» puede estar usado como otro nombre de alguien: se libera.
+    await c.query('DELETE FROM catalogo_alias WHERE nombre_clave = $1', [claveNombre(b)]);
+    await c.query(
+      `UPDATE catalogo SET nombre = $2, base = NULL, variante = NULL, usa_color = true, colores = $3,
+              precio_costo = $4, actualizado_en = now() WHERE id = $1`,
+      [queda.id, b, colores, costo]
+    );
+    await c.query('UPDATE catalogo SET activo = false, actualizado_en = now() WHERE id = ANY($1::int[])', [otras.map((o) => o.id)]);
+    await c.query('UPDATE catalogo_alias SET catalogo_id = $1 WHERE catalogo_id = ANY($2::int[])', [queda.id, otras.map((o) => o.id)]);
+    await c.query('UPDATE catalogo_precios SET catalogo_id = $1 WHERE catalogo_id = ANY($2::int[]) AND NOT EXISTS (SELECT 1 FROM catalogo_precios x WHERE x.catalogo_id = $1 AND x.almacen_id = catalogo_precios.almacen_id)', [queda.id, otras.map((o) => o.id)]);
+    await c.query('DELETE FROM catalogo_precios WHERE catalogo_id = ANY($1::int[])', [otras.map((o) => o.id)]);
+    for (const n of viejos) {
+      const clave = claveNombre(n);
+      if (clave === claveNombre(b)) continue;
+      await c.query(
+        `INSERT INTO catalogo_alias (nombre_clave, nombre, catalogo_id) VALUES ($1,$2,$3)
+         ON CONFLICT (nombre_clave) DO UPDATE SET nombre = EXCLUDED.nombre, catalogo_id = EXCLUDED.catalogo_id`,
+        [clave, n, queda.id]
+      );
+    }
+    let r = null;
+    if (await catalogoActivo(c)) {
+      // En cada almacén, los productos de las otras variantes se juntan con el que queda.
+      const { rows: almacenes } = await c.query('SELECT id FROM almacenes WHERE activo');
+      for (const a of almacenes) {
+        const { rows: prods } = await c.query(
+          `SELECT id, catalogo_id FROM productos WHERE almacen_id = $1 AND activo AND catalogo_id = ANY($2::int[]) ORDER BY (catalogo_id = $3) DESC, id`,
+          [a.id, vars.map((v) => v.id), queda.id]
+        );
+        if (prods.length > 1) {
+          let keep = prods[0];
+          if (keep.catalogo_id !== queda.id) await c.query('UPDATE productos SET catalogo_id = $1 WHERE id = $2', [queda.id, keep.id]);
+          await unificarProductos(null, {
+            almacenId: a.id,
+            realId: keep.id,
+            repetidoIds: prods.slice(1).map((p) => p.id),
+            recalcularCosto: false,
+            marcarDefecto: false,
+            sumarExistencias: true,
+            usuarioId,
+            aplicar: true,
+            cliente: c,
+          });
+          await c.query('UPDATE productos SET catalogo_id = NULL WHERE id = ANY($1::int[])', [prods.slice(1).map((p) => p.id)]);
+        } else if (prods.length === 1 && prods[0].catalogo_id !== queda.id) {
+          await c.query('UPDATE productos SET catalogo_id = $1 WHERE id = $2', [queda.id, prods[0].id]);
+        }
+      }
+      r = await sincronizar(c, { itemIds: [queda.id], usuarioId });
+    }
+    return { id: queda.id, nombre: b, colores, juntadas: otras.length, sync: r };
+  });
 }
 
 // ---------------------------------------------------------------- categorías
@@ -633,9 +720,11 @@ async function crearItem(pool, datos, { usuarioId } = {}) {
     if (otro) throw new Error(`Ya está en el catálogo como «${otro.nombre}».`);
     const categoriaId = await resolverCategoria(c, d.categoria);
     const { rows } = await c.query(
-      `INSERT INTO catalogo (nombre, unidad, precio_venta, precio_costo, controla_stock, base, variante, categoria_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [d.nombre, d.unidad, d.precio_venta, d.precio_costo, d.controla_stock, d.base, d.variante, categoriaId ?? null]
+      `INSERT INTO catalogo (nombre, unidad, precio_venta, precio_costo, controla_stock, base, variante, categoria_id,
+                             usa_color, colores)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [d.nombre, d.unidad, d.precio_venta, d.precio_costo, d.controla_stock, d.base, d.variante, categoriaId ?? null,
+       Boolean(d.usa_color), d.colores && d.colores.length ? d.colores : null]
     );
     const id = rows[0].id;
     if (datos.otros !== undefined) await ponerAlias(c, id, partirOtros(datos.otros));
@@ -659,9 +748,13 @@ async function editarItem(pool, id, datos, { usuarioId } = {}) {
       `UPDATE catalogo SET nombre = $2, unidad = $3, precio_venta = $4, precio_costo = $5, controla_stock = $6,
               base = $7, variante = $8,
               categoria_id = CASE WHEN $9 THEN categoria_id ELSE $10::int END,
+              usa_color = COALESCE($11::boolean, usa_color),
+              colores = CASE WHEN $12::boolean THEN colores ELSE $13::text[] END,
               actualizado_en = now() WHERE id = $1`,
       [id, d.nombre, d.unidad, d.precio_venta, d.precio_costo, d.controla_stock, d.base, d.variante,
-       categoriaId === undefined, categoriaId ?? null]
+       categoriaId === undefined, categoriaId ?? null,
+       d.usa_color === undefined ? null : d.usa_color,
+       d.colores === undefined, d.colores && d.colores.length ? d.colores : null]
     );
     if (datos.otros !== undefined) await ponerAlias(c, id, partirOtros(datos.otros));
     // El nombre anterior queda como «otro nombre»: así un Excel viejo lo sigue reconociendo.
@@ -887,6 +980,10 @@ const INSTRUCCIONES = [
   ['   y variantes «BLANCO», «MARMOL PLATA», «EJECUTIVO»; base «LED 12W RED/INC» y variantes «MERCURY»,'],
   ['   «KERNEL», «TITANIO». Cada variante es una fila, con su costo, su precio y su propio inventario.'],
   ['   Si llenas las dos, el NOMBRE queda «base + variante» (puedes dejar NOMBRE vacío).'],
+  ['· COLORES: para láminas, WPC, UV, perfilería, rollos… UN producto con un precio y un inventario, que'],
+  ['   se vende por color: «BLANCO, MARMOL, PLATA». Al facturar se escoge el color (no cambia precio ni'],
+  ['   inventario). Es la lista con la que arranca cada almacén; cada uno la ajusta a lo que tiene.'],
+  ['   Si el color cambia el precio o el costo (marcas de bombillos), usa VARIANTE, no COLORES.'],
   ['· UNIDAD: unidad, metro, caja… (si la dejas vacía queda «unidad»).'],
   ['· PRECIO VENTA: el precio general.'],
   ['· PRECIO COSTO: opcional. Si lo dejas vacío no se toca el costo que ya tenga cada almacén.'],
@@ -912,6 +1009,7 @@ async function libroCatalogo(pool) {
       NOMBRE: it.nombre,
       'PRODUCTO BASE': it.base || '',
       VARIANTE: it.variante || '',
+      COLORES: it.usa_color ? (it.colores || []).join(', ') : '',
       UNIDAD: it.unidad,
       'PRECIO VENTA': it.precio_venta,
       'PRECIO COSTO': it.precio_costo || '',
@@ -926,14 +1024,14 @@ async function libroCatalogo(pool) {
 }
 
 function columnasVacias(almacenes) {
-  const f = { CATEGORIA: '', NOMBRE: '', 'PRODUCTO BASE': '', VARIANTE: '', UNIDAD: '', 'PRECIO VENTA': '', 'PRECIO COSTO': '', 'DESCUENTA INVENTARIO': '', 'OTROS NOMBRES': '' };
+  const f = { CATEGORIA: '', NOMBRE: '', 'PRODUCTO BASE': '', VARIANTE: '', COLORES: '', UNIDAD: '', 'PRECIO VENTA': '', 'PRECIO COSTO': '', 'DESCUENTA INVENTARIO': '', 'OTROS NOMBRES': '' };
   for (const a of almacenes) f[`PRECIO ${a.nombre}`] = '';
   return f;
 }
 
 function armarLibro(filas, quitar, almacenes, extra = []) {
   const libro = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(libro, hojaDe(filas, [16, 42, 28, 16, 10, 13, 13, 12, 50, ...almacenes.map(() => 14), ...extra]), 'Catálogo');
+  XLSX.utils.book_append_sheet(libro, hojaDe(filas, [16, 42, 28, 16, 30, 10, 13, 13, 12, 50, ...almacenes.map(() => 14), ...extra]), 'Catálogo');
   XLSX.utils.book_append_sheet(libro, hojaDe(quitar.length ? quitar : [{ NOMBRE: '' }], [50]), 'Quitar');
   XLSX.utils.book_append_sheet(libro, XLSX.utils.aoa_to_sheet(INSTRUCCIONES), 'Instrucciones');
   return XLSX.write(libro, { type: 'buffer', bookType: 'xlsx' });
@@ -1124,8 +1222,10 @@ function leerHojaCatalogo(hoja, almacenes) {
     categoria: buscar('categoria', 'categorias', 'grupo', 'linea'),
     base: buscar('producto base', 'base'),
     variante: buscar('variante', 'referencia', 'proveedor', 'marca'),
-    // Varias variantes en una celda, separadas por coma: «PLATA,MARMOL,EJECUTIVO,BLANCO».
-    variantes: buscar('color', 'colores', 'variantes', 'marcas', 'referencias', 'acabados'),
+    // Varias variantes en una celda, separadas por coma: «KERNEL,MERCURY,TITANIO» (cada una es un producto).
+    variantes: buscar('variantes', 'marcas', 'referencias', 'acabados'),
+    // Colores de UN producto (no son productos aparte): «PLATA,MARMOL,EJECUTIVO,BLANCO».
+    colores: buscar('colores', 'color'),
     unidad: buscar('unidad', 'medida'),
     venta: buscar('precio venta', 'precio de venta', 'precio', 'venta'),
     costo: buscar('precio costo', 'precio de costo', 'costo'),
@@ -1186,6 +1286,8 @@ function leerHojaCatalogo(hoja, almacenes) {
       precio_venta: venta,
       precio_costo: costo,
       controla_stock: col.stock ? aBooleano(f[col.stock], true) : null,
+      // null = el archivo no trae la columna (no se toca); [] = sin colores.
+      colores: col.colores ? partirColores(f[col.colores]) : null,
       otros: col.otros ? partirOtros(f[col.otros]) : null,
       precios: colPrecios.length ? precios : null,
     });
@@ -1302,6 +1404,14 @@ async function aplicarCatalogo(pool, { filas, quitar, quitarNoVienen = false, us
         id = n[0].id;
         r.creados++;
       }
+      // Columna COLORES: con colores, el producto se vende por color; vacía, ya no.
+      if (f.colores !== null && f.colores !== undefined) {
+        await c.query('UPDATE catalogo SET usa_color = $2, colores = $3 WHERE id = $1', [
+          id,
+          f.colores.length > 0,
+          f.colores.length ? f.colores : null,
+        ]);
+      }
       await c.query('DELETE FROM catalogo_quitar WHERE nombre_clave = $1', [f.clave]);
       f.id = id;
       tocados.push(id);
@@ -1351,6 +1461,7 @@ async function aplicarCatalogo(pool, { filas, quitar, quitarNoVienen = false, us
 }
 
 module.exports = {
+  juntarEnColores,
   partirVariantes,
   componerNombre,
   listarCategorias,

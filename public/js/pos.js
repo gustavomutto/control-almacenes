@@ -84,7 +84,11 @@
 
   function agregarProducto(producto, cantidad) {
     // Las unidades con defecto van en su propia línea: no se juntan con las normales.
-    const existente = items.find((i) => i.producto_id === producto.id && !i.defecto);
+    // Los productos que se venden por color se juntan solo con la línea que todavía no tiene
+    // color: así 6 PLATA y 4 MARMOL quedan en dos líneas.
+    const existente = items.find(
+      (i) => i.producto_id === producto.id && !i.defecto && (!producto.usaColor || !i.color)
+    );
     if (existente) existente.cantidad += cantidad;
     else
       items.push({
@@ -95,6 +99,7 @@
         unidad: producto.unidad,
         existencias: producto.existencias,
         stock: producto.stock,
+        color: producto.usaColor ? '' : undefined,
       });
     buscar.value = '';
     sugerencias.hidden = true;
@@ -157,6 +162,7 @@
         const falta = i.stock && i.cantidad > i.existencias;
         return `<tr${falta ? ' class="sin-stock"' : ''}>
           <td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${falta ? ` <small>(solo hay ${nfCant.format(i.existencias)})</small>` : ''}
+            ${selectorColor(i, idx)}
             ${
               i.defecto
                 ? `<button type="button" class="defecto-marca" data-defecto="${idx}" title="Quitar la marca de defecto">Con defecto: ${esc(i.defecto)} ×</button>`
@@ -182,6 +188,52 @@
     if (cab) cab.hidden = !pendienteModo;
     pintarPendiente();
   }
+
+  // ---------- Color (láminas, WPC, UV…) ----------
+  const productoDe = (i) => (i.producto_id ? A.productos.find((x) => x.id === i.producto_id) : null);
+  const usaColor = (i) => {
+    const p = productoDe(i);
+    return Boolean(p && p.usaColor);
+  };
+  function selectorColor(i, idx) {
+    const p = productoDe(i);
+    if (!p || !p.usaColor || A.tipo !== 'factura') return '';
+    const lista = (p.colores || []).slice();
+    if (i.color && !lista.includes(i.color)) lista.unshift(i.color);
+    return `<select class="sel-color${i.color ? '' : ' sin-color'}" data-color="${idx}" title="Color que se entrega">
+        <option value="">— Escoge el color —</option>
+        ${lista.map((c) => `<option ${c === i.color ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+        <option value="__nuevo">+ Agregar color…</option>
+      </select>`;
+  }
+  document.addEventListener('change', async (e) => {
+    const sel = e.target.closest && e.target.closest('select[data-color]');
+    if (!sel) return;
+    const it = items[Number(sel.dataset.color)];
+    if (!it) return;
+    if (sel.value !== '__nuevo') {
+      it.color = sel.value;
+      pintar();
+      return;
+    }
+    const nombre = (prompt('Color nuevo para ' + it.descripcion + ' (queda en la lista de este almacén):') || '').trim();
+    if (!nombre) return pintar();
+    try {
+      const r = await fetch('/almacen/colores/' + it.producto_id, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ color: nombre }),
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'No se pudo guardar el color.');
+      const p = productoDe(it);
+      if (p) p.colores = j.colores;
+      it.color = j.color;
+    } catch (err) {
+      alert(err.message);
+    }
+    pintar();
+  });
 
   // Resumen de lo que queda por entregar, debajo de la tabla.
   function pintarPendiente() {
@@ -363,7 +415,7 @@
     const filas =
       items
         .map(
-          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td class="c">${nfCant.format(i.cantidad)}</td>
+          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.color ? ` <small>Color: ${esc(i.color)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td class="c">${nfCant.format(i.cantidad)}</td>
         <td class="r">${pesos(i.precio)}</td><td class="r">${pesos(i.cantidad * i.precio)}</td></tr>`
         )
         .join('') || '<tr><td colspan="4">&nbsp;</td></tr>';
@@ -437,7 +489,7 @@
     const filas =
       items
         .map(
-          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td>${nfCant.format(i.cantidad)}</td>
+          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.color ? ` <small>Color: ${esc(i.color)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td>${nfCant.format(i.cantidad)}</td>
             <td>${pesos(i.precio)}</td><td>${pesos(i.cantidad * i.precio)}</td></tr>`
         )
         .join('') || '<tr><td colspan="4">&nbsp;</td></tr>';
@@ -789,6 +841,13 @@
         return;
       }
     }
+    const sinColor = A.tipo === 'factura' ? items.filter((i) => usaColor(i) && !i.color) : [];
+    if (sinColor.length) {
+      alert('Escoge el color de: ' + sinColor.map((i) => i.descripcion).join(', ') + '.\nAsí en bodega saben qué entregar.');
+      const sel = document.querySelector('select.sin-color');
+      if (sel) sel.focus();
+      return;
+    }
     if (pendienteModo && !items.some((i) => pendienteDe(i) > 0)) {
       if (!confirm('Marcaste que queda material por entregar, pero en «Se lleva hoy» está todo. ¿Facturar como entregado completo?')) return;
     }
@@ -808,6 +867,7 @@
         cantidad: i.cantidad,
         precio_unit: i.precio,
         pendiente: pendienteDe(i),
+        color: i.color || null,
       })),
       pagos: pagosFinales,
     };

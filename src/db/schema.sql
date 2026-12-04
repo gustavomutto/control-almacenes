@@ -564,3 +564,13 @@ CREATE INDEX IF NOT EXISTS idx_abonos_fecha ON abonos (almacen_id, fecha);
 -- por almacén en el producto. Mínimo efectivo = el del almacén, o si no tiene, el general.
 ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS stock_minimo NUMERIC(14,3);
 ALTER TABLE productos ADD COLUMN IF NOT EXISTS stock_minimo NUMERIC(14,3);
+
+-- ===================== COLORES =====================
+-- Láminas, WPC, UV, perfilería, rollos: un solo producto con un solo precio e inventario. El
+-- color no es otro producto: se escoge al facturar para que en bodega sepan qué entregar.
+-- `catalogo.colores` es la lista con la que arranca cada almacén; cuando un almacén la cambia
+-- (según lo que tiene), queda la suya en `productos.colores`.
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS usa_color BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS colores TEXT[];
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS colores TEXT[];
+ALTER TABLE documento_items ADD COLUMN IF NOT EXISTS color TEXT;

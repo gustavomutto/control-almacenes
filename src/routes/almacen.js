@@ -17,6 +17,7 @@ const { movimientoDelDia, ultimosDias, movimientoExcel } = require('../lib/movim
 const kardex = require('../lib/kardex');
 const clientes = require('../lib/clientes');
 const entregas = require('../lib/entregas');
+const colores = require('../lib/colores');
 const { inventarioExcel } = require('../lib/importar');
 const { revisarInventario, aplicarInventario, filasParaFormulario } = require('../lib/inventario');
 const { limpiarNombre, buscarPorNombre } = require('../lib/productos');
@@ -342,8 +343,10 @@ async function pantallaFacturar(req, res, { desdeCotizacion = null } = {}) {
   const [almacen, productos, ultima, rapidos] = await Promise.all([
     cargarAlmacen(almacenId),
     pool.query(
-      `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
-       FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
+      `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+       FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
     ),
     pool.query(
@@ -402,6 +405,8 @@ function lineaDocumento(i, productos) {
     total: cantidad * precio,
     defecto: defecto || null,
     precio_lista: prod ? Number(prod.precio_venta) : null,
+    // Color (láminas, WPC…): no cambia precio ni inventario; le dice a bodega qué entregar.
+    color: i.color ? String(i.color).slice(0, 60) : null,
     // Lo que el cliente se lleva después (solo productos con inventario).
     pendiente: prod && prod.controla_stock ? Math.min(Math.max(Number(i.pendiente) || 0, 0), cantidad) : 0,
   };
@@ -461,7 +466,10 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     const stock = new Map();
     if (ids.length > 0) {
       const { rows } = await client.query(
-        'SELECT id, precio_costo, precio_venta, existencias, controla_stock, nombre FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
+        `SELECT p.id, p.precio_costo, p.precio_venta, p.existencias, p.controla_stock, p.nombre,
+                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+           FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+          WHERE p.almacen_id = $1 AND p.id = ANY($2::int[])`,
         [almacenId, ids]
       );
       for (const p of rows) {
@@ -483,6 +491,7 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     const cambio = tipo === 'factura' ? Math.max(0, pagado - tot.total) : 0;
     const cliente = await clienteDeLaVenta(client, { cuerpo, pagos });
     if (tipo !== 'factura') preparados.forEach((i) => (i.pendiente = 0));
+    if (tipo === 'factura') colores.revisarColores(preparados, stock);
 
     // Una factura que sale de una cotización la recuerda. Solo se acepta una cotización
     // de este mismo almacén: el número que mande el navegador no basta.
@@ -526,8 +535,8 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
       await client.query(
         `INSERT INTO documento_items
            (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total, defecto, precio_lista,
-            pendiente)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+            pendiente, color)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           documentoId,
           i.producto_id,
@@ -540,6 +549,7 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
           i.defecto,
           i.precio_lista,
           i.pendiente,
+          i.color,
         ]
       );
 
@@ -673,7 +683,10 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
     const stock = new Map();
     if (ids.length > 0) {
       const { rows } = await client.query(
-        'SELECT id, precio_costo, precio_venta, existencias, controla_stock, nombre FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
+        `SELECT p.id, p.precio_costo, p.precio_venta, p.existencias, p.controla_stock, p.nombre,
+                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+           FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+          WHERE p.almacen_id = $1 AND p.id = ANY($2::int[])`,
         [almacenId, ids]
       );
       for (const p of rows) {
@@ -693,6 +706,7 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
     const cambio = anterior.tipo === 'factura' ? Math.max(0, pagado - tot.total) : 0;
     const cliente = await clienteDeLaVenta(client, { cuerpo, pagos, excluirDocumento: documentoId });
     if (anterior.tipo !== 'factura') preparados.forEach((i) => (i.pendiente = 0));
+    if (anterior.tipo === 'factura') colores.revisarColores(preparados, stock);
 
     await client.query(
       `UPDATE documentos SET cliente = $1, m2 = $2, subtotal = $3, descuento = $4, iva = $5, total = $6,
@@ -719,8 +733,8 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
       await client.query(
         `INSERT INTO documento_items
            (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total, defecto, precio_lista,
-            pendiente)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+            pendiente, color)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           documentoId,
           i.producto_id,
@@ -733,6 +747,7 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
           i.defecto,
           i.precio_lista,
           i.pendiente,
+          i.color,
         ]
       );
 
@@ -801,8 +816,10 @@ router.get('/cotizar', async (req, res) => {
   const [almacen, productos] = await Promise.all([
     cargarAlmacen(almacenId),
     pool.query(
-      `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
-       FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
+      `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+       FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
     ),
   ]);
@@ -1033,8 +1050,10 @@ router.get('/documentos/:id/editar', async (req, res) => {
   const [almacen, productos] = await Promise.all([
     cargarAlmacen(almacenId),
     pool.query(
-      `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
-       FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
+      `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+       FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
     ),
   ]);
@@ -1056,6 +1075,7 @@ router.get('/documentos/:id/editar', async (req, res) => {
       cantidad: Number(i.cantidad),
       precio: Number(i.precio_unit),
       lleva: Number(i.cantidad) - Number(i.pendiente || 0),
+      color: i.color || '',
     })),
     pagos: pagos.map((p) => ({ metodo: p.metodo, valor: Number(p.valor) })),
     pendiente: items.some((i) => Number(i.pendiente) > 0),
@@ -1220,8 +1240,10 @@ router.get('/rapidos', async (req, res) => {
     cargarAlmacen(almacenId),
     listarRapidos(pool, almacenId),
     pool.query(
-      `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
-       FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
+      `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+       FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
     ),
   ]);
@@ -1872,6 +1894,34 @@ router.get('/traslados/imprimir/:id', async (req, res) => {
     volver: '/almacen/traslados',
     auto: req.query.auto !== '0',
   });
+});
+
+// ============================ COLORES ============================
+// Cada almacén arma la lista de colores de sus láminas, WPC, UV… según lo que tiene.
+
+router.get('/colores', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const [almacen, lista] = await Promise.all([cargarAlmacen(almacenId), colores.productosConColor(pool, almacenId)]);
+  res.render('almacen/colores', {
+    almacen,
+    lista,
+    activo: 'productos',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.post('/colores/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  try {
+    const datos = { almacenId, productoId: Number(req.params.id), color: req.body.color };
+    const r = req.body.accion === 'quitar' ? await colores.quitarColor(pool, datos) : await colores.agregarColor(pool, datos);
+    if (pideJson(req)) return res.json({ ok: true, colores: r.colores, color: r.color || null });
+    res.redirect(`/almacen/colores?ok=` + encodeURIComponent(`Colores de ${r.producto.nombre}: ${r.colores.join(', ') || 'ninguno'}.`) + `#p${req.params.id}`);
+  } catch (err) {
+    if (pideJson(req)) return res.status(400).json({ ok: false, error: err.message });
+    res.redirect('/almacen/colores?error=' + encodeURIComponent(err.message));
+  }
 });
 
 // ============================ ENTREGAS DE MATERIAL PENDIENTE ============================

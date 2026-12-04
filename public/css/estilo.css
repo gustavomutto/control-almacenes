@@ -378,3 +378,12 @@ tr.bajo-minimo td{background:#FFF8E6}
 .sub-tabs a{padding:7px 12px;border-radius:5px;background:#EEF1F5;color:inherit;text-decoration:none;font-weight:600;font-size:14px}
 .sub-tabs a.activo{background:var(--blue);color:#fff}
 .input-entrega{width:100px}
+
+/* ---------- Color de la línea (láminas, WPC, UV…) ---------- */
+.sel-color{display:block;margin-top:5px;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:4px;background:#fff;max-width:230px}
+.sel-color.sin-color{border-color:var(--red);background:#FDECEA;color:var(--red);font-weight:600}
+.chips-color{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip-color{display:inline-flex;align-items:center;gap:4px;background:#EEF1F5;border-radius:14px;padding:3px 4px 3px 10px;font-size:13px;font-weight:600}
+.chip-color form{margin:0}
+.chip-color button{border:0;background:transparent;cursor:pointer;color:var(--steel);font-size:15px;line-height:1;padding:0 4px}
+.chip-color button:hover{color:var(--red)}
