@@ -3,6 +3,9 @@
 <main class="ancho">
   <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
   <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <% if (typeof bajoMinimo !== 'undefined' && bajoMinimo > 0) { %>
+    <div class="alerta-minimo">⚠ <%= bajoMinimo %> producto(s) en o por debajo del stock mínimo. <a href="/almacen/productos">Ver cuáles</a></div>
+  <% } %>
 
   <div class="vista-pos">
     <div class="trabajo">
@@ -48,14 +51,23 @@
 
       <div class="tabla-wrap">
         <table class="tabla items-venta">
-          <thead><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Total</th><th></th></tr></thead>
+          <thead><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Total</th><th class="n col-lleva-cab" hidden title="Lo que el cliente se lleva hoy">Se lleva hoy</th><th></th></tr></thead>
           <tbody id="itemsFactura"></tbody>
         </table>
         <div class="vacio" id="vacioFactura">Busca un producto arriba y presiona Enter para agregarlo a la venta.</div>
+        <div class="pendiente-barra">
+          <label class="check"><input id="fPendiente" type="checkbox"> Queda material por entregar (el cliente se lleva todo o una parte después)</label>
+          <span class="pendiente-ayuda" id="pendienteAyuda"></span>
+        </div>
       </div>
 
       <div class="campos-venta">
-        <label class="campo">Cliente <input id="fCliente" type="text" autocomplete="off" placeholder="Consumidor final"></label>
+        <div class="campo campo-cliente">
+          <label for="fCliente">Cliente <small>(escribe nombre o cédula para buscar)</small></label>
+          <input id="fCliente" type="text" autocomplete="off" placeholder="Consumidor final">
+          <ul id="clientesSug" class="sugerencias" hidden></ul>
+          <div id="clienteFicha" class="cliente-ficha" hidden></div>
+        </div>
         <label class="campo">Descuento ($) <input id="fDescuento" type="number" min="0" step="1" placeholder="0"></label>
         <label class="check"><input id="fIva" type="checkbox" <%= almacen.iva_por_defecto ? 'checked' : '' %>> Cobrar IVA 19%</label>
       </div>

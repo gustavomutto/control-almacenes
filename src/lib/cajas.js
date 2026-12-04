@@ -11,6 +11,7 @@
 function tipoDePago(metodo) {
   const t = String(metodo || '').toLowerCase();
   if (t.includes('efectiv')) return 'efectivo';
+  if (/cr[eé]dito/.test(t)) return 'credito';
   if (t.includes('transfer')) return 'transferencia';
   return 'otros';
 }
@@ -22,6 +23,9 @@ function vacio() {
     efectivo: 0,
     transferencia: 0,
     otros: 0,
+    // Vendido a crédito (no entra a la caja) y abonos de clientes (sí entran).
+    credito: 0,
+    abonos: 0,
     gastos: 0,
     entregar: 0,
     // Conteo físico del cajón, cuando la caja lo hizo (ver lib/arqueo.js).
@@ -32,7 +36,7 @@ function vacio() {
 }
 
 function acumular(destino, origen) {
-  for (const k of ['venta', 'facturas', 'efectivo', 'transferencia', 'otros', 'gastos', 'arqueos', 'contado', 'diferencia']) {
+  for (const k of ['venta', 'facturas', 'efectivo', 'transferencia', 'otros', 'credito', 'abonos', 'gastos', 'arqueos', 'contado', 'diferencia']) {
     destino[k] += origen[k];
   }
   destino.entregar = destino.efectivo - destino.gastos;
@@ -42,7 +46,7 @@ function acumular(destino, origen) {
 async function resumenCajas(pool, { desde, hasta }) {
   const rango = [desde, hasta];
 
-  const [almacenes, usuarios, ventas, pagos, gastos, arqueos] = await Promise.all([
+  const [almacenes, usuarios, ventas, pagos, gastos, arqueos, abonos] = await Promise.all([
     pool.query(
       `SELECT a.id, a.nombre, r.nombre AS region_nombre
          FROM almacenes a LEFT JOIN regiones r ON r.id = a.region_id
@@ -79,6 +83,12 @@ async function resumenCajas(pool, { desde, hasta }) {
         GROUP BY almacen_id, usuario_id`,
       rango
     ),
+    pool.query(
+      `SELECT almacen_id, registrado_por, metodo, SUM(valor) AS valor
+         FROM abonos WHERE anulado = false AND fecha BETWEEN $1 AND $2
+        GROUP BY almacen_id, registrado_por, metodo`,
+      rango
+    ),
   ]);
 
   const porUsuario = new Map(usuarios.rows.map((u) => [u.id, u]));
@@ -107,6 +117,13 @@ async function resumenCajas(pool, { desde, hasta }) {
     metodosVistos.set(p.metodo, tipo);
     caja(p.almacen_id, p.registrado_por)[tipo] += Number(p.valor);
   }
+  // Un abono en efectivo entra al cajón y uno por transferencia, al banco: suman ahí.
+  for (const a of abonos.rows) {
+    const c = caja(a.almacen_id, a.registrado_por);
+    const tipo = tipoDePago(a.metodo);
+    c[tipo === 'credito' ? 'otros' : tipo] += Number(a.valor);
+    c.abonos += Number(a.valor);
+  }
   for (const g of gastos.rows) {
     caja(g.almacen_id, g.registrado_por).gastos += Number(g.valor);
   }
@@ -122,7 +139,7 @@ async function resumenCajas(pool, { desde, hasta }) {
 
     // Las cajas del almacén que no movieron nada también se muestran (con ceros) cuando el
     // almacén sí tuvo movimiento: así se ve de una quién no facturó.
-    const hayMovimiento = movidas.some((c) => c.venta !== 0 || c.gastos !== 0 || c.arqueos !== 0);
+    const hayMovimiento = movidas.some((c) => c.venta !== 0 || c.gastos !== 0 || c.arqueos !== 0 || c.abonos !== 0);
     const idsConMovimiento = new Set(movidas.map((c) => c.usuarioId));
     if (hayMovimiento) {
       for (const u of usuarios.rows) {
@@ -163,6 +180,7 @@ async function resumenCajas(pool, { desde, hasta }) {
     // Para avisar en la pantalla qué nombres de pago entraron en «otros».
     otrosMetodos: [...metodosVistos.entries()].filter(([, t]) => t === 'otros').map(([m]) => m),
     conOtros: totales.otros !== 0,
+    conCredito: totales.credito !== 0 || totales.abonos !== 0,
     // Solo se muestran las columnas del conteo si alguien contó su cajón en estas fechas.
     conArqueo: totales.arqueos > 0,
   };

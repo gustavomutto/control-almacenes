@@ -385,6 +385,81 @@ CREATE INDEX IF NOT EXISTS idx_inv_lineas_doc ON inventario_doc_lineas (doc_id);
 CREATE INDEX IF NOT EXISTS idx_movimientos_doc_inv ON movimientos_inventario (inventario_doc_id);
 CREATE INDEX IF NOT EXISTS idx_movimientos_creado ON movimientos_inventario (creado_en);
 
+-- ===================== CATÁLOGO GENERAL =====================
+-- Un solo catálogo de productos para todos los almacenes. Cada almacén sigue teniendo su fila
+-- en `productos` (con SUS existencias), enlazada al producto del catálogo con `catalogo_id`.
+-- El nombre, la unidad y el precio de venta salen del catálogo; un almacén puede tener su
+-- propio precio en un producto (catalogo_precios). Mientras no se active, el catálogo se
+-- prepara sin tocar lo que usan los almacenes.
+CREATE TABLE IF NOT EXISTS catalogo (
+  id SERIAL PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  nombre_clave TEXT GENERATED ALWAYS AS (
+    lower(translate(regexp_replace(btrim(nombre), '\s+', ' ', 'g'), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))
+  ) STORED,
+  unidad TEXT NOT NULL DEFAULT 'unidad',
+  precio_venta NUMERIC(14,2) NOT NULL DEFAULT 0,
+  precio_costo NUMERIC(14,2) NOT NULL DEFAULT 0,
+  controla_stock BOOLEAN NOT NULL DEFAULT true,
+  activo BOOLEAN NOT NULL DEFAULT true,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS catalogo_nombre_unico ON catalogo (nombre_clave) WHERE activo;
+
+-- Otros nombres con los que los almacenes tienen ese producto («TOR LAMINA» → «TORNILLO LAMINA»).
+CREATE TABLE IF NOT EXISTS catalogo_alias (
+  nombre_clave TEXT PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  catalogo_id INTEGER NOT NULL REFERENCES catalogo(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_catalogo_alias_item ON catalogo_alias (catalogo_id);
+
+-- Nombres que se quitan de los almacenes al activar (recortes, pruebas, cosas que ya no se venden).
+CREATE TABLE IF NOT EXISTS catalogo_quitar (
+  nombre_clave TEXT PRIMARY KEY,
+  nombre TEXT NOT NULL
+);
+
+-- Precio propio de un almacén para un producto. Si no hay fila, vale el precio general.
+CREATE TABLE IF NOT EXISTS catalogo_precios (
+  catalogo_id INTEGER NOT NULL REFERENCES catalogo(id) ON DELETE CASCADE,
+  almacen_id INTEGER NOT NULL REFERENCES almacenes(id) ON DELETE CASCADE,
+  precio NUMERIC(14,2) NOT NULL,
+  PRIMARY KEY (catalogo_id, almacen_id)
+);
+
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS catalogo_id INTEGER REFERENCES catalogo(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS productos_catalogo_unico ON productos (almacen_id, catalogo_id)
+  WHERE catalogo_id IS NOT NULL;
+
+-- Ajustes generales del sistema (por ahora: si el catálogo general está activo).
+CREATE TABLE IF NOT EXISTS ajustes (
+  clave TEXT PRIMARY KEY,
+  valor TEXT,
+  actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ===================== CATEGORÍAS Y VARIANTES =====================
+-- Categorías para ordenar el catálogo y ver reportes («Iluminación», «Láminas», «WPC»…).
+CREATE TABLE IF NOT EXISTS categorias (
+  id SERIAL PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  nombre_clave TEXT GENERATED ALWAYS AS (
+    lower(translate(regexp_replace(btrim(nombre), '\s+', ' ', 'g'), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))
+  ) STORED,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS categorias_nombre_unico ON categorias (nombre_clave);
+
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS categoria_id INTEGER REFERENCES categorias(id) ON DELETE SET NULL;
+-- Variantes: un producto base («LAMINA NACIONAL», «LED 12W RED/INC») con variantes («BLANCO»,
+-- «MÁRMOL PLATA»; «MERCURY», «KERNEL», «TITANIO»). Cada variante es un producto del catálogo
+-- con su propio inventario, costo y precio; su nombre es «base + variante».
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS base TEXT;
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS variante TEXT;
+CREATE INDEX IF NOT EXISTS idx_catalogo_categoria ON catalogo (categoria_id);
+
 -- ===================== SALIDAS POR ENTREGA DE FACTURA =====================
 -- El almacén saca mercancía de una factura que se cobró antes y se entrega hoy. La factura
 -- de referencia (número y fecha) se escribe a mano y es obligatoria. Si ese número es una
@@ -395,3 +470,97 @@ ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS factura_doc_id INTEGER
   REFERENCES documentos(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_inv_docs_factura ON inventario_docs (almacen_id, factura_numero)
   WHERE factura_numero IS NOT NULL;
+
+-- ===================== MATERIAL PENDIENTE POR ENTREGAR =====================
+-- Una factura puede quedar con material por entregar (todo o una parte de cada línea).
+-- La venta descuenta del inventario disponible al facturar, como siempre; lo que falta por
+-- entregar sigue físicamente en el almacén. Por eso:
+--   disponible = productos.existencias
+--   por entregar = suma de documento_items.pendiente de facturas vigentes
+--   físico = disponible + por entregar   (contra eso se compara un conteo físico)
+ALTER TABLE documento_items ADD COLUMN IF NOT EXISTS pendiente NUMERIC(14,3) NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_items_pendiente ON documento_items (producto_id) WHERE pendiente > 0;
+
+-- Cada entrega (total o parcial) queda numerada por almacén, con lo que se entregó.
+CREATE TABLE IF NOT EXISTS entregas (
+  id SERIAL PRIMARY KEY,
+  almacen_id INTEGER NOT NULL REFERENCES almacenes(id) ON DELETE CASCADE,
+  documento_id INTEGER NOT NULL REFERENCES documentos(id) ON DELETE CASCADE,
+  numero INTEGER NOT NULL,
+  recibe TEXT,
+  nota TEXT,
+  registrado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+  anulada BOOLEAN NOT NULL DEFAULT false,
+  anulada_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  anulada_en TIMESTAMPTZ,
+  UNIQUE (almacen_id, numero)
+);
+CREATE TABLE IF NOT EXISTS entrega_lineas (
+  id SERIAL PRIMARY KEY,
+  entrega_id INTEGER NOT NULL REFERENCES entregas(id) ON DELETE CASCADE,
+  item_id INTEGER REFERENCES documento_items(id) ON DELETE SET NULL,
+  producto_id INTEGER REFERENCES productos(id) ON DELETE SET NULL,
+  descripcion TEXT NOT NULL,
+  unidad TEXT NOT NULL DEFAULT 'unidad',
+  cantidad NUMERIC(14,3) NOT NULL CHECK (cantidad > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_entregas_doc ON entregas (documento_id);
+CREATE INDEX IF NOT EXISTS idx_entrega_lineas_entrega ON entrega_lineas (entrega_id);
+
+-- ===================== CLIENTES Y CRÉDITO =====================
+-- Los clientes son de toda la empresa (el mismo cliente puede comprar en cualquier almacén).
+-- El almacén crea el cliente y puede pedir crédito; solo un administrador lo autoriza,
+-- con un cupo. Una venta a crédito es una forma de pago «Crédito»; los abonos la bajan.
+CREATE TABLE IF NOT EXISTS clientes (
+  id SERIAL PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  documento TEXT,
+  telefono TEXT,
+  direccion TEXT,
+  nota TEXT,
+  credito TEXT NOT NULL DEFAULT 'no' CHECK (credito IN ('no','solicitado','autorizado','suspendido')),
+  cupo NUMERIC(14,2) NOT NULL DEFAULT 0,
+  plazo_dias INTEGER NOT NULL DEFAULT 30,
+  cupo_solicitado NUMERIC(14,2),
+  solicitud_nota TEXT,
+  solicitado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  solicitado_en TIMESTAMPTZ,
+  autorizado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  autorizado_en TIMESTAMPTZ,
+  almacen_id INTEGER REFERENCES almacenes(id) ON DELETE SET NULL,
+  creado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+  activo BOOLEAN NOT NULL DEFAULT true
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_clientes_documento ON clientes (lower(documento))
+  WHERE documento IS NOT NULL AND documento <> '';
+CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes (lower(nombre));
+ALTER TABLE documentos ADD COLUMN IF NOT EXISTS cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_documentos_cliente ON documentos (cliente_id) WHERE cliente_id IS NOT NULL;
+
+-- Abonos a la deuda de un cliente. Entran a la caja del día por su forma de pago.
+CREATE TABLE IF NOT EXISTS abonos (
+  id SERIAL PRIMARY KEY,
+  cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+  almacen_id INTEGER NOT NULL REFERENCES almacenes(id) ON DELETE CASCADE,
+  numero INTEGER NOT NULL,
+  fecha DATE NOT NULL DEFAULT CURRENT_DATE,
+  valor NUMERIC(14,2) NOT NULL CHECK (valor > 0),
+  metodo TEXT NOT NULL,
+  nota TEXT,
+  registrado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+  anulado BOOLEAN NOT NULL DEFAULT false,
+  anulado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  anulado_en TIMESTAMPTZ,
+  UNIQUE (almacen_id, numero)
+);
+CREATE INDEX IF NOT EXISTS idx_abonos_cliente ON abonos (cliente_id);
+CREATE INDEX IF NOT EXISTS idx_abonos_fecha ON abonos (almacen_id, fecha);
+
+-- ===================== STOCK MÍNIMO =====================
+-- Mínimo general en el catálogo (vale para todos los almacenes) y, si hace falta, uno propio
+-- por almacén en el producto. Mínimo efectivo = el del almacén, o si no tiene, el general.
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS stock_minimo NUMERIC(14,3);
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS stock_minimo NUMERIC(14,3);

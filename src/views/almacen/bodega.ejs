@@ -17,6 +17,7 @@
     </div>
   </div>
 
+  <% if (!catalogoGeneral) { %>
   <div class="panel">
     <h3>Agregar o actualizar un producto</h3>
     <form method="post" action="/almacen/bodega/productos" id="formProducto">
@@ -29,6 +30,7 @@
       <div style="margin-top:14px"><button class="btn prim" type="submit">Guardar producto</button></div>
     </form>
   </div>
+  <% } %>
 
   <div class="panel">
     <h3>Cargar el inventario desde Excel</h3>
@@ -66,7 +68,10 @@
       </div>
       <div class="buscador-catalogo">
         <input class="in" type="search" id="buscarProducto" placeholder="Buscar producto…" autocomplete="off">
-        <label class="check"><input type="checkbox" id="verQuitados"> Ver los quitados</label>
+<% const cats = [...new Set(productos.map(p => p.categoria).filter(Boolean))].sort(); if (cats.length) { %>
+        <select id="filtroCategoria"><option value="">Todas las categorías</option><% cats.forEach(c => { %><option><%= c %></option><% }) %><option value="—">Sin categoría</option></select>
+        <% } %>
+                <label class="check"><input type="checkbox" id="verQuitados"> Ver los quitados</label>
       </div>
     </div>
 
@@ -112,6 +117,7 @@
   window.CATALOGO = {
     base: '/almacen/bodega/productos',
     conPrecio: false,
+    soloEntradas: <%= catalogoGeneral ? 'true' : 'false' %>,
     vacio: 'La bodega todavía no tiene productos.',
     productos: <%- JSON.stringify(productos).replace(/</g, '\\u003c') %>
   };

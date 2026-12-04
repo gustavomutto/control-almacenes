@@ -11,6 +11,21 @@
   let items = [];
   let pagos = [{ metodo: A.metodos[0] || 'Efectivo', valor: null }];
   let enviando = false;
+  // Cliente registrado escogido (con su crédito) y si queda material por entregar.
+  let clienteSel = null;
+  let pendienteModo = false;
+  const conEntregas = Boolean(document.querySelector('#fPendiente'));
+  const CREDITO = 'Crédito';
+  const esCredito = (m) => /cr[eé]dito/i.test(String(m || ''));
+  const conInventario = (i) => {
+    if (!i.producto_id) return false;
+    const p = A.productos.find((x) => x.id === i.producto_id);
+    return Boolean(p && p.stock);
+  };
+  const metodosVenta = () =>
+    clienteSel && clienteSel.credito === 'autorizado' ? A.metodos.concat([CREDITO]) : A.metodos.slice();
+  const pendienteDe = (i) =>
+    pendienteModo && conInventario(i) ? Math.max(0, i.cantidad - Math.min(Math.max(Number(i.lleva) || 0, 0), i.cantidad)) : 0;
   // Si esta venta sale de una cotización: { id, numero, fecha, ... }. Viaja con la venta
   // aunque se deje en espera, para que la factura quede enlazada a su cotización.
   let origen = null;
@@ -152,10 +167,34 @@
           <td class="n"><input class="in n" type="number" min="0" step="0.01" value="${i.cantidad}" data-idx="${idx}" data-campo="cantidad"></td>
           <td class="n"><input class="in n" type="number" min="0" step="1" value="${i.precio}" data-idx="${idx}" data-campo="precio"></td>
           <td class="n">${pesos(i.cantidad * i.precio)}</td>
+          ${
+            pendienteModo
+              ? conInventario(i)
+                ? `<td class="n col-lleva"><input class="in n" type="number" min="0" step="0.01" value="${Number(i.lleva) || 0}" data-idx="${idx}" data-campo="lleva" title="Cuánto se lleva hoy; el resto queda por entregar"></td>`
+                : '<td class="n col-lleva ayuda">—</td>'
+              : ''
+          }
           <td class="n"><button class="quitar" type="button" data-quitar="${idx}" title="Quitar">×</button></td>
         </tr>`;
       })
       .join('');
+    const cab = document.querySelector('.col-lleva-cab');
+    if (cab) cab.hidden = !pendienteModo;
+    pintarPendiente();
+  }
+
+  // Resumen de lo que queda por entregar, debajo de la tabla.
+  function pintarPendiente() {
+    const ayuda = document.querySelector('#pendienteAyuda');
+    if (!ayuda) return;
+    if (!pendienteModo) {
+      ayuda.textContent = '';
+      return;
+    }
+    const quedan = items.filter((i) => pendienteDe(i) > 0);
+    ayuda.textContent = quedan.length
+      ? 'Queda por entregar: ' + quedan.map((i) => nfCant.format(pendienteDe(i)) + ' ' + i.descripcion).join(', ') + '.'
+      : 'Escribe en «Se lleva hoy» lo que el cliente se lleva ahora; el resto queda por entregar.';
   }
 
   document.addEventListener('input', (e) => {
@@ -171,6 +210,7 @@
       const celdaTotal = fila.children[3];
       if (celdaTotal) celdaTotal.textContent = pesos(items[idx].cantidad * items[idx].precio);
     }
+    if (campo === 'lleva') pintarPendiente();
     pintarTotales();
     pintarPreview();
   });
@@ -244,7 +284,7 @@
       .map(
         (p, idx) => `<div class="pago">
         <select data-pago="${idx}" data-campo="metodo">
-          ${A.metodos.map((m) => `<option ${m === p.metodo ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+          ${metodosVenta().map((m) => `<option ${m === p.metodo ? 'selected' : ''}>${esc(m)}</option>`).join('')}
         </select>
         <input class="in n" type="number" min="0" step="1" data-pago="${idx}" data-campo="valor"
                placeholder="${idx === 0 ? nf.format(Math.round(t)) : '0'}" value="${p.valor === null ? '' : p.valor}">
@@ -530,6 +570,8 @@
         descuento: $('#fDescuento').value,
         iva: $('#fIva').checked,
         origen,
+        clienteSel,
+        pendiente: pendienteModo,
       },
     };
   }
@@ -542,6 +584,10 @@
     $('#fDescuento').value = d.descuento || '';
     $('#fIva').checked = Boolean(d.iva);
     origen = d.origen || null;
+    clienteSel = d.clienteSel || null;
+    ponerPendiente(Boolean(d.pendiente));
+    pintarCliente();
+    pintarPagos();
     pintar();
   }
 
@@ -552,8 +598,163 @@
     $('#fCliente').value = '';
     $('#fDescuento').value = '';
     $('#fIva').checked = IVA_DEFECTO;
+    clienteSel = null;
+    ponerPendiente(false);
+    pintarCliente();
+    pintarPagos();
     pintar();
   }
+
+  // ---------- Material por entregar ----------
+  function ponerPendiente(v) {
+    pendienteModo = conEntregas && Boolean(v);
+    const caja = document.querySelector('#fPendiente');
+    if (caja) caja.checked = pendienteModo;
+  }
+  if (conEntregas) {
+    $('#fPendiente').addEventListener('change', (e) => {
+      pendienteModo = e.target.checked;
+      // Al marcarlo, por defecto todo queda por entregar (se lleva hoy = 0).
+      if (pendienteModo) items.forEach((i) => (i.lleva = Number(i.lleva) || 0));
+      pintar();
+    });
+  }
+
+  // ---------- Cliente registrado (y su crédito) ----------
+  const campoCliente = $('#fCliente');
+  const sugClientes = document.querySelector('#clientesSug');
+  const fichaCliente = document.querySelector('#clienteFicha');
+  let buscandoCliente = null;
+  let ultimosClientes = [];
+
+  function pintarCliente() {
+    if (!fichaCliente) return;
+    if (!clienteSel) {
+      fichaCliente.hidden = true;
+      fichaCliente.innerHTML = '';
+      return;
+    }
+    const c = clienteSel;
+    const credito =
+      c.credito === 'autorizado'
+        ? `<b class="ok">Crédito autorizado</b> · disponible ${pesos(c.disponible)}${c.saldo > 0 ? ' · debe ' + pesos(c.saldo) : ''}`
+        : `${esc(c.estado)}${c.saldo > 0 ? ' · debe ' + pesos(c.saldo) : ''}`;
+    fichaCliente.innerHTML =
+      `<span>${c.documento ? 'Doc. ' + esc(c.documento) + ' · ' : ''}${credito}</span>` +
+      `<button type="button" class="quitar" id="quitarCliente" title="Quitar el cliente">×</button>`;
+    fichaCliente.hidden = false;
+  }
+
+  function escogerCliente(c) {
+    clienteSel = c;
+    campoCliente.value = c.nombre;
+    if (sugClientes) sugClientes.hidden = true;
+    // Si ya no hay crédito, ningún pago puede quedar «a crédito».
+    if (!(c.credito === 'autorizado')) pagos.forEach((p) => esCredito(p.metodo) && (p.metodo = A.metodos[0] || 'Efectivo'));
+    pintarCliente();
+    pintarPagos();
+    pintarPreview();
+    espera.autoguardar();
+  }
+
+  function soltarCliente() {
+    clienteSel = null;
+    pagos.forEach((p) => esCredito(p.metodo) && (p.metodo = A.metodos[0] || 'Efectivo'));
+    pintarCliente();
+    pintarPagos();
+  }
+
+  function pintarSugClientes(lista, texto) {
+    if (!sugClientes) return;
+    ultimosClientes = lista;
+    const filas = lista.map(
+      (c, k) => `<li data-cliente="${k}"><span>${esc(c.nombre)}${c.documento ? ' <small>· ' + esc(c.documento) + '</small>' : ''}</span>
+        <span class="sug-precio">${c.credito === 'autorizado' ? 'crédito: ' + pesos(c.disponible) : esc(c.estado)}</span></li>`
+    );
+    if (A.tipo === 'factura' && texto.length >= 3) {
+      filas.push(`<li data-nuevo-cliente="1"><span>+ Registrar cliente «${esc(texto)}»</span><span class="sug-precio">con cédula o NIT</span></li>`);
+    }
+    sugClientes.innerHTML = filas.join('');
+    sugClientes.hidden = filas.length === 0;
+  }
+
+  if (sugClientes) {
+    campoCliente.addEventListener('input', () => {
+      const texto = campoCliente.value.trim();
+      if (clienteSel && texto !== clienteSel.nombre) soltarCliente();
+      clearTimeout(buscandoCliente);
+      if (texto.length < 2) {
+        sugClientes.hidden = true;
+        return;
+      }
+      buscandoCliente = setTimeout(async () => {
+        try {
+          const r = await fetch('/almacen/clientes/buscar?q=' + encodeURIComponent(texto));
+          const lista = await r.json();
+          if (campoCliente.value.trim() === texto) pintarSugClientes(lista, texto);
+        } catch (err) {}
+      }, 220);
+    });
+    campoCliente.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') sugClientes.hidden = true;
+      if (e.key === 'Enter' && !sugClientes.hidden && ultimosClientes.length) {
+        e.preventDefault();
+        escogerCliente(ultimosClientes[0]);
+      }
+    });
+    campoCliente.addEventListener('blur', () => setTimeout(() => (sugClientes.hidden = true), 200));
+    sugClientes.addEventListener('mousedown', (e) => e.preventDefault());
+    sugClientes.addEventListener('click', (e) => {
+      const li = e.target.closest('li');
+      if (!li) return;
+      if (li.dataset.nuevoCliente) return abrirNuevoCliente(campoCliente.value.trim());
+      const c = ultimosClientes[Number(li.dataset.cliente)];
+      if (c) escogerCliente(c);
+    });
+  }
+
+  // Registrar un cliente sin salir de la factura.
+  function abrirNuevoCliente(nombre) {
+    if (!fichaCliente) return;
+    sugClientes.hidden = true;
+    fichaCliente.hidden = false;
+    fichaCliente.innerHTML = `<div class="nuevo-cliente">
+        <input class="in" id="ncNombre" placeholder="Nombre completo" value="${esc(nombre)}">
+        <input class="in" id="ncDocumento" placeholder="Cédula o NIT">
+        <input class="in" id="ncTelefono" placeholder="Teléfono">
+        <button type="button" class="btn prim mini" id="ncGuardar">Guardar cliente</button>
+        <button type="button" class="btn linea mini" id="ncCancelar">Cancelar</button>
+        <span class="falta" id="ncError"></span>
+      </div>`;
+    document.querySelector('#ncDocumento').focus();
+  }
+  document.addEventListener('click', async (e) => {
+    if (e.target.id === 'quitarCliente') {
+      campoCliente.value = '';
+      soltarCliente();
+      pintarPreview();
+      return;
+    }
+    if (e.target.id === 'ncCancelar') return pintarCliente();
+    if (e.target.id !== 'ncGuardar') return;
+    const datos = new URLSearchParams({
+      nombre: document.querySelector('#ncNombre').value,
+      documento: document.querySelector('#ncDocumento').value,
+      telefono: document.querySelector('#ncTelefono').value,
+    });
+    try {
+      const r = await fetch('/almacen/clientes', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: datos,
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'No se pudo guardar.');
+      escogerCliente(j.cliente);
+    } catch (err) {
+      document.querySelector('#ncError').textContent = err.message;
+    }
+  });
 
   // ---------- Guardar ----------
   $('#btnCobrar').addEventListener('click', async () => {
@@ -573,9 +774,29 @@
     }
 
     const t = totales();
+    const pagosFinales = pagos.map((p) => ({
+      metodo: p.metodo,
+      valor: p.valor === null ? (pagos.length === 1 ? t.total : 0) : p.valor,
+    }));
+    const fiado = pagosFinales.filter((p) => esCredito(p.metodo)).reduce((a, p) => a + (Number(p.valor) || 0), 0);
+    if (fiado > 0) {
+      if (!clienteSel || clienteSel.credito !== 'autorizado') {
+        alert('Para vender a crédito, escoge en «Cliente» un cliente con crédito autorizado.');
+        return;
+      }
+      if (fiado > clienteSel.disponible + 0.5) {
+        alert('El crédito de ' + clienteSel.nombre + ' no alcanza: disponible ' + pesos(clienteSel.disponible) + '.');
+        return;
+      }
+    }
+    if (pendienteModo && !items.some((i) => pendienteDe(i) > 0)) {
+      if (!confirm('Marcaste que queda material por entregar, pero en «Se lleva hoy» está todo. ¿Facturar como entregado completo?')) return;
+    }
+
     const cuerpo = {
       documento_id: A.editando ? A.editando.id : undefined,
       cotizacion_id: !A.editando && origen ? origen.id : undefined,
+      cliente_id: clienteSel ? clienteSel.id : undefined,
       cliente: $('#fCliente').value,
       descuento: Number($('#fDescuento').value) || 0,
       iva: $('#fIva').checked,
@@ -586,11 +807,9 @@
         defecto: i.defecto || null,
         cantidad: i.cantidad,
         precio_unit: i.precio,
+        pendiente: pendienteDe(i),
       })),
-      pagos: pagos.map((p, idx) => ({
-        metodo: p.metodo,
-        valor: p.valor === null ? (pagos.length === 1 ? t.total : 0) : p.valor,
-      })),
+      pagos: pagosFinales,
     };
 
     enviando = true;
@@ -662,6 +881,8 @@
       cliente: A.editando.cliente,
       descuento: A.editando.descuento || '',
       iva: A.editando.iva,
+      clienteSel: A.editando.clienteSel || null,
+      pendiente: Boolean(A.editando.pendiente),
     });
     $('#btnCobrar').textContent = 'Guardar cambios e imprimir';
     $('#btnNueva').style.display = 'none';

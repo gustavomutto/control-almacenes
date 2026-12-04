@@ -1,0 +1,5 @@
+<nav class="sub-tabs no-print">
+  <a href="/almacen/entregas" class="<%= actual === 'pendientes' ? 'activo' : '' %>">Facturas por entregar</a>
+  <a href="/almacen/entregas?ver=hechas" class="<%= actual === 'hechas' ? 'activo' : '' %>">Entregas hechas</a>
+  <a href="/almacen/salidas" class="<%= actual === 'manual' ? 'activo' : '' %>">Factura anterior o de papel</a>
+</nav>
