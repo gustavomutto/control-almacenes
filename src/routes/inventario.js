@@ -267,6 +267,7 @@ router.get('/documentos', async (req, res) => {
     tipo,
     docs,
     nombres: kardex.NOMBRE_DOC,
+    textoFactura: kardex.textoFactura,
     enlace: (c) => enlace('/inventario/documentos', { ...actual, ...c }),
     activo: 'inv-documentos',
   }));
@@ -279,6 +280,7 @@ router.get('/documentos/:id', async (req, res) => {
   res.render('inventario/documento', comun(req, sedes, {
     ...datos,
     nombres: kardex.NOMBRE_DOC,
+    textoFactura: kardex.textoFactura,
     hora: horaTexto(datos.doc.creado_en),
     fecha: fechaTexto(kardex.iso(datos.doc.creado_en)),
     activo: 'inv-documentos',

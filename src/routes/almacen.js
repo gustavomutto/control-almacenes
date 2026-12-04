@@ -14,6 +14,7 @@ const {
 } = require('../lib/impresion');
 const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados } = require('../lib/traslados');
 const { movimientoDelDia, ultimosDias, movimientoExcel } = require('../lib/movimiento');
+const kardex = require('../lib/kardex');
 const { inventarioExcel } = require('../lib/importar');
 const { revisarInventario, aplicarInventario, filasParaFormulario } = require('../lib/inventario');
 const { limpiarNombre, buscarPorNombre } = require('../lib/productos');
@@ -1761,6 +1762,70 @@ router.get('/traslados/imprimir/:id', async (req, res) => {
     fechaTexto: fechaTexto(datos.traslado.fecha),
     volver: '/almacen/traslados',
     auto: req.query.auto !== '0',
+  });
+});
+
+// ============================ SALIDAS (ENTREGA DE FACTURAS) ============================
+// Mercancía de una factura que se cobró antes y hoy se entrega. La factura de referencia
+// (número y fecha) se escribe a mano y es obligatoria. El almacén no puede anular: si se
+// equivocó, lo anula la jefa, el administrador o inventario.
+
+router.get('/salidas', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const hoy = hoyISO();
+  const desde = new Date(Date.parse(hoy + 'T12:00:00Z') - 90 * 86400000).toISOString().slice(0, 10);
+  const [almacen, productos, historial] = await Promise.all([
+    cargarAlmacen(almacenId),
+    pool.query(
+      `SELECT id, nombre, unidad, existencias::float8 AS existencias
+         FROM productos WHERE almacen_id = $1 AND activo = true AND controla_stock = true ORDER BY nombre`,
+      [almacenId]
+    ),
+    kardex.listarDocumentos(pool, { almacenIds: [almacenId], desde, hasta: hoy, tipo: 'salida' }),
+  ]);
+  res.render('almacen/salidas', {
+    almacen,
+    productos: productos.rows,
+    historial,
+    hoy,
+    textoFactura: kardex.textoFactura,
+    activo: 'salidas',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.post('/salidas', express.json({ limit: '256kb' }), async (req, res) => {
+  try {
+    const r = await kardex.registrarMovimiento(pool, {
+      almacenId: req.session.usuario.almacenId,
+      tipo: 'salida',
+      motivo: kardex.MOTIVO_ENTREGA,
+      nota: req.body.nota,
+      lineas: req.body.lineas,
+      usuarioId: req.session.usuario.id,
+      factura: req.body.factura,
+      confirmado: req.body.confirmado === true,
+    });
+    res.json({ ok: true, id: r.id, numero: r.numero, ver: `/almacen/salidas/${r.id}?nueva=1` });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message, aviso: Boolean(err.aviso) });
+  }
+});
+
+router.get('/salidas/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const datos = await kardex.cargarDocumento(pool, { docId: req.params.id, almacenIds: [almacenId] });
+  if (!datos || datos.doc.tipo !== 'salida') return res.status(404).render('404');
+  const almacen = await cargarAlmacen(almacenId);
+  res.render('almacen/salida', {
+    almacen,
+    ...datos,
+    textoFactura: kardex.textoFactura,
+    hora: horaTexto(datos.doc.creado_en),
+    fecha: fechaTexto(kardex.iso(datos.doc.creado_en)),
+    nueva: req.query.nueva === '1',
+    activo: 'salidas',
   });
 });
 

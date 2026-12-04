@@ -42,7 +42,7 @@
             <td class="ayuda" style="margin:0;white-space:nowrap"><%= fechaHora(d.creado_en) %></td>
             <td><a href="/inventario/documentos/<%= d.id %>"><%= nombres[d.tipo] %> N° <%= d.numero %></a><%= d.anulado ? ' (anulado)' : '' %></td>
             <td><%= d.almacen %></td>
-            <td><%= d.motivo %><% if (d.nota) { %> <small class="ayuda" style="margin:0">· <%= d.nota %></small><% } %></td>
+            <td><%= d.motivo %><% if (d.factura_numero) { %> · <b><%= textoFactura(d.factura_numero, d.factura_fecha) %></b><% } %><% if (d.nota) { %> <small class="ayuda" style="margin:0">· <%= d.nota %></small><% } %></td>
             <td class="n"><%= d.lineas %></td>
             <td class="n"><%= fmtCant(d.unidades) %></td>
             <td><%= d.quien || '—' %></td>

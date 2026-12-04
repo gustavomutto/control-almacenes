@@ -27,6 +27,21 @@ const MOTIVOS = {
 
 const NOMBRE_DOC = { entrada: 'Entrada', salida: 'Salida', conteo: 'Conteo' };
 
+// Salida que hace el propio almacén: mercancía de una factura que se cobró antes y hoy se
+// entrega. Siempre lleva la factura de referencia (número y fecha) escrita a mano.
+const MOTIVO_ENTREGA = 'Entrega de factura';
+
+// «Factura N° 1234 del 20/11/2026»
+function fechaCorta(fecha) {
+  const f = iso(fecha);
+  return f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : '';
+}
+function textoFactura(numero, fecha) {
+  if (!numero) return '';
+  const f = fechaCorta(fecha);
+  return `Factura N° ${numero}` + (f ? ` del ${f}` : '');
+}
+
 // ---------------------------------------------------------------- consultas base
 const SQL_MOVIMIENTO = `
   SELECT m.id, m.producto_id, m.tipo, m.cantidad::float8 AS cantidad, m.nota, m.creado_en,
@@ -35,7 +50,8 @@ const SQL_MOVIMIENTO = `
          u.nombre AS quien,
          d.numero AS factura_numero, d.anulada AS factura_anulada,
          t.numero AS traslado_numero, o.nombre AS traslado_origen, de.nombre AS traslado_destino,
-         i.tipo AS doc_tipo, i.numero AS doc_numero, i.motivo AS doc_motivo, i.id AS doc_id
+         i.tipo AS doc_tipo, i.numero AS doc_numero, i.motivo AS doc_motivo, i.id AS doc_id,
+         i.factura_numero AS doc_factura_numero, i.factura_fecha AS doc_factura_fecha
     FROM movimientos_inventario m
     JOIN productos p ON p.id = m.producto_id
     JOIN almacenes a ON a.id = p.almacen_id
@@ -72,7 +88,14 @@ function describir(m) {
         ref: m.doc_numero ? `Entrada N° ${m.doc_numero} · ${m.doc_motivo}` : nota || 'Entrada de mercancía',
       };
     case 'salida':
-      return { clase: 'salida', que: 'Salida', ref: m.doc_numero ? `Salida N° ${m.doc_numero} · ${m.doc_motivo}` : nota };
+      return {
+        clase: 'salida',
+        que: m.doc_factura_numero ? 'Entrega de factura' : 'Salida',
+        ref: m.doc_numero
+          ? `Salida N° ${m.doc_numero} · ` +
+            (m.doc_factura_numero ? textoFactura(m.doc_factura_numero, m.doc_factura_fecha) : m.doc_motivo)
+          : nota,
+      };
     default:
       if (m.doc_tipo === 'conteo' && !/anulaci/i.test(nota)) {
         return { clase: 'ajuste', que: 'Conteo físico', ref: `Conteo N° ${m.doc_numero}` };
@@ -278,11 +301,74 @@ async function productosDelAlmacen(client, almacenId, ids) {
   return new Map(rows.map((p) => [p.id, p]));
 }
 
+// La factura de referencia de una entrega: número y fecha, escritos a mano. Obligatorios.
+function leerFactura(f) {
+  const numero = String((f && f.numero) || '')
+    .trim()
+    .replace(/^(n[°ºo.]*|#)\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .toUpperCase()
+    .slice(0, 40);
+  const fecha = String((f && f.fecha) || '').trim();
+  if (!numero) throw new Error('Escribe el número de la factura que se está entregando.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(fecha + 'T12:00:00Z'))) {
+    throw new Error('Escribe la fecha de la factura que se está entregando.');
+  }
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: ZONA });
+  if (fecha > hoy) throw new Error('La fecha de la factura no puede ser después de hoy.');
+  if (fecha < '2000-01-01') throw new Error('Revisa la fecha de la factura.');
+  return { numero, fecha };
+}
+
+async function revisarFactura(client, almacenId, fac) {
+  const avisos = [];
+  let docId = null;
+  if (/^\d{1,9}$/.test(fac.numero)) {
+    const { rows } = await client.query(
+      `SELECT id, numero, fecha, anulada, cliente FROM documentos
+        WHERE almacen_id = $1 AND tipo = 'factura' AND numero = $2`,
+      [almacenId, Number(fac.numero)]
+    );
+    if (rows.length) {
+      const d = rows[0];
+      docId = d.id;
+      const cliente = d.cliente ? ` (cliente: ${d.cliente})` : '';
+      if (d.anulada) {
+        avisos.push(`La factura N° ${d.numero} del sistema${cliente} está ANULADA.`);
+      } else {
+        avisos.push(
+          `La factura N° ${d.numero} del ${fechaCorta(d.fecha)} está en el sistema${cliente}` +
+            ' y ya descontó esos productos del inventario cuando se facturó.' +
+            ' Solo registra esta salida si esa mercancía todavía estaba contada en el inventario.'
+        );
+      }
+      if (iso(d.fecha) !== fac.fecha) {
+        avisos.push(`Ojo: en el sistema esa factura tiene otra fecha (${fechaCorta(d.fecha)}).`);
+      }
+    }
+  }
+  const { rows: antes } = await client.query(
+    `SELECT numero, creado_en FROM inventario_docs
+      WHERE almacen_id = $1 AND tipo = 'salida' AND anulado = false AND lower(factura_numero) = lower($2)
+      ORDER BY numero`,
+    [almacenId, fac.numero]
+  );
+  if (antes.length) {
+    avisos.push(
+      `Ya se registró ${antes.length === 1 ? 'la salida' : 'las salidas'} N° ${antes.map((a) => a.numero).join(', ')}` +
+        ` para la factura ${fac.numero}. Sigue solo si es otra parte de la mercancía.`
+    );
+  }
+  return { avisos, docId };
+}
+
 // Entrada o salida de mercancía con varias líneas. Todo o nada.
-async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas, usuarioId }) {
+async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas, usuarioId, factura, confirmado }) {
   if (!['entrada', 'salida'].includes(tipo)) throw new Error('Tipo de movimiento no válido.');
-  if (!MOTIVOS[tipo].includes(motivo)) throw new Error('Escoge el motivo.');
+  const esEntrega = tipo === 'salida' && motivo === MOTIVO_ENTREGA;
+  if (!esEntrega && !MOTIVOS[tipo].includes(motivo)) throw new Error('Escoge el motivo.');
   if (motivo === 'Otro' && !String(nota || '').trim()) throw new Error('Si el motivo es «Otro», escribe en la nota qué pasó.');
+  const fac = esEntrega ? leerFactura(factura) : null;
 
   // El mismo producto dos veces en la hoja se suma en una sola línea.
   const juntas = new Map();
@@ -308,15 +394,41 @@ async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas
       if (tipo === 'salida' && cant > p.existencias) {
         throw new Error(
           `No hay suficiente «${p.nombre}»: el sistema dice ${p.existencias} ${p.unidad} y estás sacando ${cant}. ` +
-            'Si el sistema está mal, haz primero un conteo físico.'
+            (esEntrega
+              ? 'Avisa a inventario para que haga un conteo de ese producto.'
+              : 'Si el sistema está mal, haz primero un conteo físico.')
         );
       }
     }
 
+    // Entrega de factura: si esa factura ya está en el sistema (ya descontó inventario al
+    // facturarse) o ya se entregó antes, se avisa y la persona decide si sigue.
+    let facturaDocId = null;
+    if (fac) {
+      const r = await revisarFactura(client, almacenId, fac);
+      facturaDocId = r.docId;
+      if (r.avisos.length && !confirmado) {
+        const e = new Error(r.avisos.join(' '));
+        e.aviso = true;
+        throw e;
+      }
+    }
+
     const { rows: doc } = await client.query(
-      `INSERT INTO inventario_docs (almacen_id, tipo, numero, motivo, nota, registrado_por)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [almacenId, tipo, numero, motivo, String(nota || '').trim().slice(0, 300) || null, usuarioId]
+      `INSERT INTO inventario_docs (almacen_id, tipo, numero, motivo, nota, registrado_por,
+                                    factura_numero, factura_fecha, factura_doc_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [
+        almacenId,
+        tipo,
+        numero,
+        motivo,
+        String(nota || '').trim().slice(0, 300) || null,
+        usuarioId,
+        fac ? fac.numero : null,
+        fac ? fac.fecha : null,
+        facturaDocId,
+      ]
     );
     const docId = doc[0].id;
     const signo = tipo === 'entrada' ? 1 : -1;
@@ -334,7 +446,14 @@ async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas
       await client.query(
         `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por, inventario_doc_id)
          VALUES ($1,$2,$3,$4,$5,$6)`,
-        [id, tipo, signo * cant, `${NOMBRE_DOC[tipo]} N° ${numero}: ${motivo}`, usuarioId, docId]
+        [
+          id,
+          tipo,
+          signo * cant,
+          `${NOMBRE_DOC[tipo]} N° ${numero}: ` + (fac ? `${MOTIVO_ENTREGA} · ${textoFactura(fac.numero, fac.fecha)}` : motivo),
+          usuarioId,
+          docId,
+        ]
       );
     }
 
@@ -580,7 +699,9 @@ function kardexExcel(k) {
 
 module.exports = {
   MOTIVOS,
+  MOTIVO_ENTREGA,
   NOMBRE_DOC,
+  textoFactura,
   describir,
   existencias,
   resumenPorProducto,

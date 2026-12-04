@@ -6,8 +6,10 @@
 //
 // Ojo: esta pantalla la ve el personal del almacén, así que aquí NO va el costo ni la ganancia.
 
+const ZONA = process.env.ZONA_HORARIA || 'America/Bogota';
+
 async function movimientoDelDia(pool, almacenId, fecha) {
-  const [vendido, entradas, enviados, recibidos, facturas] = await Promise.all([
+  const [vendido, entradas, enviados, recibidos, facturas, entregas] = await Promise.all([
     pool.query(
       `SELECT i.descripcion AS material,
               COALESCE(MAX(p.unidad), 'unidad') AS unidad,
@@ -58,6 +60,17 @@ async function movimientoDelDia(pool, almacenId, fecha) {
        FROM documentos WHERE almacen_id = $1 AND fecha = $2 AND tipo = 'factura' AND anulada = false`,
       [almacenId, fecha]
     ),
+    // Salidas de mercancía de facturas viejas que se entregaron este día.
+    pool.query(
+      `SELECT l.descripcion AS material, l.unidad, -l.cantidad AS cantidad,
+              d.numero AS salida, d.factura_numero, d.factura_fecha
+       FROM inventario_doc_lineas l
+       JOIN inventario_docs d ON d.id = l.doc_id
+       WHERE d.almacen_id = $1 AND d.tipo = 'salida' AND d.anulado = false
+             AND (d.creado_en AT TIME ZONE '${ZONA}')::date = $2::date
+       ORDER BY d.numero, l.descripcion`,
+      [almacenId, fecha]
+    ),
   ]);
 
   const aNumeros = (filas) =>
@@ -70,6 +83,7 @@ async function movimientoDelDia(pool, almacenId, fecha) {
     entradas: aNumeros(entradas.rows),
     enviados: aNumeros(enviados.rows),
     recibidos: aNumeros(recibidos.rows),
+    entregas: aNumeros(entregas.rows),
     totales: {
       facturas: facturas.rows[0].cantidad,
       venta: Number(facturas.rows[0].total),

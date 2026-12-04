@@ -384,3 +384,14 @@ CREATE INDEX IF NOT EXISTS idx_inv_docs_almacen ON inventario_docs (almacen_id, 
 CREATE INDEX IF NOT EXISTS idx_inv_lineas_doc ON inventario_doc_lineas (doc_id);
 CREATE INDEX IF NOT EXISTS idx_movimientos_doc_inv ON movimientos_inventario (inventario_doc_id);
 CREATE INDEX IF NOT EXISTS idx_movimientos_creado ON movimientos_inventario (creado_en);
+
+-- ===================== SALIDAS POR ENTREGA DE FACTURA =====================
+-- El almacén saca mercancía de una factura que se cobró antes y se entrega hoy. La factura
+-- de referencia (número y fecha) se escribe a mano y es obligatoria. Si ese número es una
+-- factura del sistema de ese almacén, queda enlazada.
+ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS factura_numero TEXT;
+ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS factura_fecha DATE;
+ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS factura_doc_id INTEGER
+  REFERENCES documentos(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_inv_docs_factura ON inventario_docs (almacen_id, factura_numero)
+  WHERE factura_numero IS NOT NULL;

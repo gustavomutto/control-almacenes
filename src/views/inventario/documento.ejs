@@ -8,7 +8,7 @@
         <h2 style="margin-bottom:2px"><%= nombres[doc.tipo] %> N° <%= doc.numero %><%= doc.anulado ? ' — ANULADA' : '' %></h2>
         <p class="ayuda" style="margin:0">
           <%= doc.almacen %> · <%= fecha %>, <%= hora %> · <%= doc.quien || '—' %><br>
-          Motivo: <b><%= doc.motivo %></b><% if (doc.nota) { %> · <%= doc.nota %><% } %>
+          Motivo: <b><%= doc.motivo %></b><% if (doc.factura_numero) { %> · <b><%= textoFactura(doc.factura_numero, doc.factura_fecha) %></b><%= doc.factura_doc_id ? ' (está en el sistema)' : '' %><% } %><% if (doc.nota) { %> · <%= doc.nota %><% } %>
           <% if (doc.anulado) { %><br>Anulado por <%= doc.anulado_quien || '—' %> el <%= fechaHora(doc.anulado_en) %>.<% } %>
         </p>
       </div>

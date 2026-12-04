@@ -1,0 +1,91 @@
+<%- include('../partials/head', { titulo: 'Salidas — ' + almacen.nombre }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+
+  <div class="panel">
+    <h2 style="margin-bottom:2px">Salida de mercancía · entrega de factura</h2>
+    <p class="ayuda">
+      Para la mercancía de una factura que se cobró antes y se entrega hoy. Escribe el número y la fecha
+      de esa factura (son obligatorios), agrega los productos que salen y guarda. Se descuentan del inventario
+      y quedan en el kardex con la factura de referencia.
+    </p>
+
+    <div class="rejilla tres">
+      <label class="campo">Factura N° <small>(obligatorio)</small>
+        <input class="in" id="facNumero" type="text" maxlength="40" autocomplete="off" placeholder="Ej: 1234">
+      </label>
+      <label class="campo">Fecha de la factura <small>(obligatorio)</small>
+        <input class="in" id="facFecha" type="date" max="<%= hoy %>">
+      </label>
+      <label class="campo">Nota <small>(opcional)</small>
+        <input class="in" id="invNota" type="text" maxlength="300" placeholder="Ej: cliente, quién recibe, placa">
+      </label>
+    </div>
+
+    <div class="buscador" style="margin-top:16px">
+      <input id="buscar" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Buscar producto y presionar Enter" aria-label="Buscar producto">
+      <p class="pista">Para varias unidades escribe la cantidad primero: <b>10*tubo</b></p>
+      <ul id="sugerencias" class="sugerencias" hidden></ul>
+    </div>
+
+    <table class="tabla" style="margin-top:12px">
+      <thead><tr><th>Producto</th><th class="n">Hay ahora</th><th class="n">Cantidad que sale</th><th class="n">Queda</th><th></th></tr></thead>
+      <tbody id="invLineas"></tbody>
+    </table>
+    <div class="vacio" id="invVacio">Busca un producto arriba y presiona Enter para agregarlo.</div>
+
+    <div class="aviso-caja" id="invAviso" hidden>
+      <p id="invAvisoTexto" style="margin:0 0 10px;font-weight:600"></p>
+      <button class="btn cobrar" id="invConfirmar" type="button">Sí, registrar la salida</button>
+      <button class="btn linea" id="invCancelar" type="button">Revisar</button>
+    </div>
+    <div class="mensaje error" id="invError" hidden style="margin-top:14px"></div>
+
+    <div class="cobro" style="margin-top:16px">
+      <div class="total"><span>Unidades que salen</span><strong id="invUnidades">0</strong></div>
+      <div class="acciones">
+        <button class="btn sec" id="invLimpiar" type="button">Limpiar</button>
+        <button class="btn cobrar" id="invGuardar" type="button">Guardar salida</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Salidas de los últimos 90 días</h3>
+    <p class="ayuda">Si una salida quedó mal, pídele a la jefa o a inventario que la anule: la mercancía vuelve al inventario.</p>
+    <div class="tabla-scroll-x">
+    <table class="tabla">
+      <thead><tr><th>N°</th><th>Cuándo</th><th>Factura</th><th>Nota</th><th class="n">Productos</th><th class="n">Unidades</th><th>Quién</th></tr></thead>
+      <tbody>
+        <% historial.forEach(d => { %>
+          <tr class="<%= d.anulado ? 'anulada' : '' %>">
+            <td style="white-space:nowrap"><a href="/almacen/salidas/<%= d.id %>">Salida N° <%= d.numero %></a><%= d.anulado ? ' (anulada)' : '' %></td>
+            <td class="ayuda" style="margin:0;white-space:nowrap"><%= fechaHora(d.creado_en) %></td>
+            <td><%= d.factura_numero ? textoFactura(d.factura_numero, d.factura_fecha) : d.motivo %></td>
+            <td><%= d.nota || '' %></td>
+            <td class="n"><%= d.lineas %></td>
+            <td class="n"><%= fmtCant(d.unidades) %></td>
+            <td><%= d.quien || '—' %></td>
+          </tr>
+        <% }) %>
+        <% if (historial.length === 0) { %><tr><td colspan="7" class="vacio">Todavía no hay salidas.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</main>
+<script>
+  window.INV = {
+    modo: 'salida',
+    entrega: true,
+    almacenId: <%= Number(almacen.id) || 0 %>,
+    endpoint: '/almacen/salidas',
+    productos: <%- JSON.stringify(productos).replace(/</g, '\\u003c') %>
+  };
+</script>
+<script src="/js/inventario.js?v=<%= v %>"></script>
+</body>
+</html>
