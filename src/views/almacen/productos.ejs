@@ -4,17 +4,6 @@
   <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
   <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
 
-  <% if (catalogoGeneral) { %>
-  <div class="panel">
-    <h2>Productos e inventario</h2>
-    <p class="ayuda" style="margin:0">
-      Los productos son los mismos en todos los almacenes (<b>catálogo general</b>): el nombre y el precio
-      los maneja la administración. Aquí anotas lo que entra y ves cuántas unidades tiene <b>este</b> almacén.
-      Si falta un producto o un precio está mal, avísale a la administración.
-    </p>
-    <p style="margin:10px 0 0"><a class="btn linea mini" href="/almacen/colores">Colores de láminas, WPC, UV…</a></p>
-  </div>
-  <% } else { %>
   <div class="panel">
     <h2>Productos e inventario</h2>
     <p class="ayuda">Aquí defines qué vendes y a qué precio. Si el producto ya existe con el mismo nombre, se actualiza.</p>
@@ -29,14 +18,9 @@
       <div style="margin-top:14px"><button class="btn prim" type="submit">Guardar producto</button></div>
     </form>
   </div>
-  <% } %>
 
   <div class="panel">
     <h3>Cargar el inventario desde Excel</h3>
-    <% if (catalogoGeneral) { %>
-      <p class="ayuda"><b>Con el catálogo general, el archivo solo cambia las existencias</b> de los productos que ya
-        están; los nombres que no estén en el catálogo se omiten.</p>
-    <% } %>
     <p class="ayuda">
       Para no escribir producto por producto: descarga el archivo con tu inventario tal como está hoy
       (nombre, unidad, precio de venta y existencias), llénalo en Excel y súbelo aquí. Los productos que
@@ -76,18 +60,10 @@
       </div>
       <div class="buscador-catalogo">
         <input class="in" type="search" id="buscarProducto" placeholder="Buscar producto…" autocomplete="off">
-<% const cats = [...new Set(productos.map(p => p.categoria).filter(Boolean))].sort(); if (cats.length) { %>
-        <select id="filtroCategoria"><option value="">Todas las categorías</option><% cats.forEach(c => { %><option><%= c %></option><% }) %><option value="—">Sin categoría</option></select>
-        <% } %>
-                <label class="check"><input type="checkbox" id="verQuitados"> Ver los quitados</label>
+        <label class="check"><input type="checkbox" id="verQuitados"> Ver los quitados</label>
       </div>
     </div>
 
-    <% const bajos = productos.filter(p => p.activo && p.controla_stock && p.minimo > 0 && Number(p.existencias) <= p.minimo) %>
-    <% if (bajos.length) { %>
-      <div class="alerta-minimo">⚠ <%= bajos.length %> producto(s) en o por debajo del stock mínimo:
-        <span style="font-weight:400"><%= bajos.slice(0, 12).map(p => p.nombre + ' (' + fmtCant(p.existencias) + ')').join(', ') %><%= bajos.length > 12 ? '…' : '' %></span></div>
-    <% } %>
     <div id="avisoCatalogo" class="mensaje ok" hidden></div>
 
     <table class="tabla" id="tablaCatalogo">
@@ -100,9 +76,7 @@
             <td><%= p.nombre %></td>
             <td><%= p.unidad %></td>
             <td class="n"><%= fmt(p.precio_venta) %></td>
-            <td class="n"><%= p.controla_stock ? fmtCant(p.existencias) : '—' %>
-              <% if (p.por_entregar) { %><br><small class="ayuda" style="margin:0">+ <%= fmtCant(p.por_entregar) %> por entregar</small><% } %>
-              <% if (p.controla_stock && p.minimo > 0) { %><br><small class="<%= Number(p.existencias) <= p.minimo ? 'falta' : 'ayuda' %>" style="margin:0">mín. <%= fmtCant(p.minimo) %><%= Number(p.existencias) <= p.minimo ? ' ⚠' : '' %></small><% } %></td>
+            <td class="n"><%= p.controla_stock ? fmtCant(p.existencias) : '—' %></td>
             <td class="n">
               <% if (p.controla_stock) { %>
                 <form method="post" action="/almacen/productos/<%= p.id %>/entrada" class="fila-entrada">
@@ -136,7 +110,6 @@
   window.CATALOGO = {
     base: '/almacen/productos',
     conPrecio: true,
-    soloEntradas: <%= catalogoGeneral ? 'true' : 'false' %>,
     vacio: 'Todavía no has cargado productos.',
     productos: <%- JSON.stringify(productos).replace(/</g, '\\u003c') %>
   };

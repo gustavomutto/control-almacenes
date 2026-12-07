@@ -4,7 +4,7 @@
   <div class="panel">
     <div class="fila-filtro">
       <div>
-        <h2 style="margin-bottom:2px">Cajas de todos los almacenes</h2>
+        <h2 style="margin-bottom:2px">Cajas <%= resumen.region && resumen.regiones[0] ? 'de ' + resumen.regiones[0].nombre : 'por región' %></h2>
         <p class="ayuda" style="margin:0">
           <% if (desde === hasta) { %>
             Cierre del <%= desde %>.
@@ -17,13 +17,31 @@
       <form method="get" action="/jefa/cajas" style="margin-left:auto;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
         <label class="campo">Desde <input type="date" name="desde" value="<%= desde %>" max="<%= hoy %>"></label>
         <label class="campo">Hasta <input type="date" name="hasta" value="<%= hasta %>" max="<%= hoy %>"></label>
+        <% if (resumen.regionesTodas.length > 1) { %>
+          <label class="campo">Región
+            <select name="region">
+              <option value="" <%= resumen.region === '' ? 'selected' : '' %>>Todas (cada una por aparte)</option>
+              <% resumen.regionesTodas.forEach(r => { %><option value="<%= r.id %>" <%= resumen.region === r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %>
+            </select>
+          </label>
+        <% } %>
         <button class="btn prim" type="submit">Ver</button>
-        <a class="btn linea" href="/jefa/cajas?desde=<%= hoy %>&hasta=<%= hoy %>">Hoy</a>
+        <a class="btn linea" href="/jefa/cajas?desde=<%= hoy %>&hasta=<%= hoy %><%= resumen.region ? '&region=' + resumen.region : '' %>">Hoy</a>
       </form>
     </div>
 
+    <% if (!resumen.region && resumen.regiones.length > 1) { %>
+      <div class="tarjetas">
+        <% resumen.regiones.forEach(r => { %>
+          <a class="tarjeta neta" style="text-decoration:none;color:inherit" href="/jefa/cajas?desde=<%= desde %>&hasta=<%= hasta %>&region=<%= r.id || 'sin' %>">
+            <span><%= r.nombre %> · efectivo a entregar</span><strong><%= fmt(r.total.entregar) %></strong>
+            <small class="ayuda" style="margin:4px 0 0;display:block">Venta <%= fmt(r.total.venta) %> · transferencia <%= fmt(r.total.transferencia) %></small>
+          </a>
+        <% }) %>
+      </div>
+    <% } %>
     <div class="tarjetas">
-      <div class="tarjeta venta"><span>Venta total</span><strong><%= fmt(resumen.totales.venta) %></strong></div>
+      <div class="tarjeta venta"><span>Venta total<%= resumen.region && resumen.regiones[0] ? ' ' + resumen.regiones[0].nombre : '' %></span><strong><%= fmt(resumen.totales.venta) %></strong></div>
       <div class="tarjeta"><span>Transferencia</span><strong><%= fmt(resumen.totales.transferencia) %></strong></div>
       <div class="tarjeta"><span>Efectivo cobrado</span><strong><%= fmt(resumen.totales.efectivo) %></strong></div>
       <div class="tarjeta gastos"><span>Gastos pagados</span><strong><%= fmt(resumen.totales.gastos) %></strong></div>
@@ -32,9 +50,8 @@
 
     <p class="ayuda" style="margin:0">
       <b>Efectivo a entregar</b> es el efectivo cobrado menos los gastos que se pagaron de esa caja;
-      la transferencia no se entrega porque ya está en el banco. Lo vendido <b>a crédito</b> no entra a la caja;
-      los <b>abonos</b> de clientes sí, y ya están sumados en efectivo o transferencia.
-      <a href="/jefa/cajas/excel?desde=<%= desde %>&hasta=<%= hasta %>">Descargar en Excel</a>
+      la transferencia no se entrega porque ya está en el banco.
+      <a href="/jefa/cajas/excel?desde=<%= desde %>&hasta=<%= hasta %><%= resumen.region ? '&region=' + resumen.region : '' %>">Descargar en Excel</a>
     </p>
   </div>
 
@@ -48,7 +65,6 @@
           <th class="n">Transferencia</th>
           <th class="n">Efectivo</th>
           <% if (resumen.conOtros) { %><th class="n">Otros pagos</th><% } %>
-          <% if (resumen.conCredito) { %><th class="n">A crédito</th><th class="n" title="Ya incluidos en efectivo y transferencia">Abonos</th><% } %>
           <th class="n">Gastos</th>
           <th class="n">Efectivo a entregar</th>
           <% if (resumen.conArqueo) { %><th class="n">Contado</th><th class="n">Diferencia</th><% } %>
@@ -56,20 +72,24 @@
       </thead>
       <tbody>
         <% let conMovimiento = 0 %>
-        <% resumen.filas.forEach(f => { %>
+        <% const columnas = (resumen.conOtros ? 8 : 7) + (resumen.conArqueo ? 2 : 0) %>
+        <% resumen.regiones.forEach(region => { %>
+          <% if (!region.conMovimiento) { return } %>
+          <% if (resumen.regiones.length > 1 || region.id) { %>
+            <tr class="fila-region"><td colspan="<%= columnas %>"><b><%= region.nombre %></b></td></tr>
+          <% } %>
+        <% region.filas.forEach(f => { %>
           <% if (f.cajas.length === 0) { return } %>
           <% conMovimiento++ %>
           <tr class="fila-almacen">
             <td>
               <b><%= f.almacen.nombre %></b>
-              <% if (f.almacen.region_nombre) { %><small class="ayuda"> · <%= f.almacen.region_nombre %></small><% } %>
             </td>
             <td class="n"><%= f.total.facturas %></td>
             <td class="n"><b><%= fmt(f.total.venta) %></b></td>
             <td class="n"><%= fmt(f.total.transferencia) %></td>
             <td class="n"><%= fmt(f.total.efectivo) %></td>
             <% if (resumen.conOtros) { %><td class="n"><%= fmt(f.total.otros) %></td><% } %>
-            <% if (resumen.conCredito) { %><td class="n"><%= fmt(f.total.credito) %></td><td class="n"><%= fmt(f.total.abonos) %></td><% } %>
             <td class="n"><%= fmt(f.total.gastos) %></td>
             <td class="n"><b><%= fmt(f.total.entregar) %></b></td>
             <% if (resumen.conArqueo) { %>
@@ -91,7 +111,6 @@
               <td class="n"><%= fmt(c.transferencia) %></td>
               <td class="n"><%= fmt(c.efectivo) %></td>
               <% if (resumen.conOtros) { %><td class="n"><%= fmt(c.otros) %></td><% } %>
-            <% if (resumen.conCredito) { %><td class="n"><%= fmt(c.credito) %></td><td class="n"><%= fmt(c.abonos) %></td><% } %>
               <td class="n"><%= fmt(c.gastos) %></td>
               <td class="n"><%= fmt(c.entregar) %></td>
               <% if (resumen.conArqueo) { %>
@@ -103,8 +122,25 @@
             </tr>
           <% }) %>
         <% }) %>
+          <% if (resumen.regiones.length > 1) { %>
+            <tr class="fila-total-region">
+              <td>Total <%= region.nombre %></td>
+              <td class="n"><%= region.total.facturas %></td>
+              <td class="n"><b><%= fmt(region.total.venta) %></b></td>
+              <td class="n"><%= fmt(region.total.transferencia) %></td>
+              <td class="n"><%= fmt(region.total.efectivo) %></td>
+              <% if (resumen.conOtros) { %><td class="n"><%= fmt(region.total.otros) %></td><% } %>
+              <td class="n"><%= fmt(region.total.gastos) %></td>
+              <td class="n"><b><%= fmt(region.total.entregar) %></b></td>
+              <% if (resumen.conArqueo) { %>
+                <td class="n"><%= region.total.arqueos ? fmt(region.total.contado) : '—' %></td>
+                <td class="n"><%= region.total.arqueos ? (region.total.diferencia === 0 ? 'Cuadra' : (region.total.diferencia > 0 ? '+ ' : '- ') + fmt(Math.abs(region.total.diferencia))) : '—' %></td>
+              <% } %>
+            </tr>
+          <% } %>
+        <% }) %>
         <% if (conMovimiento === 0) { %>
-          <tr><td colspan="<%= (resumen.conOtros ? 8 : 7) + (resumen.conArqueo ? 2 : 0) + (resumen.conCredito ? 2 : 0) %>" class="vacio">
+          <tr><td colspan="<%= (resumen.conOtros ? 8 : 7) + (resumen.conArqueo ? 2 : 0) %>" class="vacio">
             Ningún almacén movió caja en <%= desde === hasta ? 'esta fecha' : 'estas fechas' %>.
           </td></tr>
         <% } %>
@@ -112,13 +148,12 @@
       <% if (conMovimiento > 0) { %>
         <tfoot>
           <tr>
-            <td>Total de todos los almacenes</td>
+            <td><%= resumen.region && resumen.regiones[0] ? 'Total ' + resumen.regiones[0].nombre : 'Total de todas las regiones' %></td>
             <td class="n"><%= resumen.totales.facturas %></td>
             <td class="n"><%= fmt(resumen.totales.venta) %></td>
             <td class="n"><%= fmt(resumen.totales.transferencia) %></td>
             <td class="n"><%= fmt(resumen.totales.efectivo) %></td>
             <% if (resumen.conOtros) { %><td class="n"><%= fmt(resumen.totales.otros) %></td><% } %>
-            <% if (resumen.conCredito) { %><td class="n"><%= fmt(resumen.totales.credito) %></td><td class="n"><%= fmt(resumen.totales.abonos) %></td><% } %>
             <td class="n"><%= fmt(resumen.totales.gastos) %></td>
             <td class="n"><%= fmt(resumen.totales.entregar) %></td>
             <% if (resumen.conArqueo) { %>
