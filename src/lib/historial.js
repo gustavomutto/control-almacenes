@@ -102,12 +102,19 @@ function numeros(f) {
 }
 
 // Todos los productos vendidos en el rango, con sus totales.
-async function ventasPorProducto(pool, { desde, hasta, almacenes, buscar, orden }) {
+async function ventasPorProducto(pool, { desde, hasta, almacenes, buscar, orden, categoria = '' }) {
   const params = [desde, hasta, almacenes];
   let filtro = '';
   if (buscar) {
     params.push('%' + buscar + '%');
-    filtro = ` AND ${NOMBRE} ILIKE $4`;
+    filtro = ` AND ${NOMBRE} ILIKE $${params.length}`;
+  }
+  // categoria: '' todas, 'sin' las que no tienen, o el id de la categoría.
+  if (categoria === 'sin') {
+    filtro += ` AND NOT EXISTS (SELECT 1 FROM catalogo c WHERE c.id = p.catalogo_id AND c.categoria_id IS NOT NULL)`;
+  } else if (categoria) {
+    params.push(Number(categoria));
+    filtro += ` AND EXISTS (SELECT 1 FROM catalogo c WHERE c.id = p.catalogo_id AND c.categoria_id = $${params.length})`;
   }
   const { rows } = await pool.query(
     `SELECT MIN(${NOMBRE}) AS producto,
@@ -320,7 +327,85 @@ function detalleExcel(det, { desde, hasta }) {
   ]);
 }
 
+
+// Ventas y ganancia por categoría en el rango, y lo que hay hoy de cada una (unidades y valor a costo).
+async function ventasPorCategoria(pool, { desde, hasta, almacenes }) {
+  const { rows } = await pool.query(
+    `SELECT g.id, COALESCE(g.nombre, 'Sin categoría') AS categoria,
+            SUM(i.cantidad) AS unidades,
+            COALESCE(SUM(${VENDIDO}), 0) AS vendido,
+            SUM(${COSTO}) AS costo,
+            COALESCE(SUM(${BASE}), 0) - SUM(${COSTO}) AS ganancia,
+            COUNT(DISTINCT d.id) AS facturas,
+            COUNT(DISTINCT ${CLAVE}) AS productos
+       ${LINEAS.replace('LEFT JOIN productos p ON p.id = i.producto_id', `LEFT JOIN productos p ON p.id = i.producto_id
+  LEFT JOIN catalogo c ON c.id = p.catalogo_id
+  LEFT JOIN categorias g ON g.id = c.categoria_id`)}
+      GROUP BY g.id, g.nombre
+      ORDER BY vendido DESC`,
+    [desde, hasta, almacenes]
+  );
+  const { rows: stock } = await pool.query(
+    `SELECT g.id, COUNT(*) FILTER (WHERE p.existencias > 0)::int AS con_stock,
+            COALESCE(SUM(p.existencias) FILTER (WHERE p.controla_stock AND p.existencias > 0), 0)::float8 AS unidades_hoy,
+            COALESCE(SUM(p.existencias * p.precio_costo) FILTER (WHERE p.controla_stock AND p.existencias > 0), 0)::float8 AS valor_costo
+       FROM productos p
+       LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       LEFT JOIN categorias g ON g.id = c.categoria_id
+      WHERE p.activo AND p.almacen_id = ANY($1::int[])
+      GROUP BY g.id`,
+    [almacenes]
+  );
+  const hoy = new Map(stock.map((x) => [x.id ?? 'sin', x]));
+  const filas = rows.map((f) => {
+    const st = hoy.get(f.id ?? 'sin') || { unidades_hoy: 0, valor_costo: 0 };
+    hoy.delete(f.id ?? 'sin');
+    return { ...numeros(f), id: f.id, productos: Number(f.productos) || 0, unidadesHoy: st.unidades_hoy, valorCosto: st.valor_costo };
+  });
+  // Categorías sin ventas en el rango pero con mercancía.
+  if (hoy.size) {
+    const { rows: nombres } = await pool.query('SELECT id, nombre FROM categorias');
+    for (const [id, st] of hoy) {
+      const n = nombres.find((x) => x.id === id);
+      filas.push({ id: id === 'sin' ? null : id, categoria: n ? n.nombre : 'Sin categoría', unidades: 0, vendido: 0, costo: 0, ganancia: 0,
+        facturas: 0, productos: 0, unidadesHoy: st.unidades_hoy, valorCosto: st.valor_costo });
+    }
+  }
+  const totales = filas.reduce(
+    (t, f) => ({
+      unidades: t.unidades + f.unidades,
+      vendido: t.vendido + f.vendido,
+      costo: t.costo + f.costo,
+      ganancia: t.ganancia + f.ganancia,
+      unidadesHoy: t.unidadesHoy + f.unidadesHoy,
+      valorCosto: t.valorCosto + f.valorCosto,
+    }),
+    { unidades: 0, vendido: 0, costo: 0, ganancia: 0, unidadesHoy: 0, valorCosto: 0 }
+  );
+  return { filas, totales };
+}
+
+function categoriasExcel({ filas, totales }, { desde, hasta, alcance }) {
+  const datos = filas.map((f) => ({
+    Categoría: f.categoria,
+    'Unidades vendidas': f.unidades,
+    Vendido: Math.round(f.vendido),
+    Costo: Math.round(f.costo),
+    Ganancia: Math.round(f.ganancia),
+    '% de la venta': totales.vendido ? Math.round((f.vendido / totales.vendido) * 1000) / 10 : 0,
+    'Unidades hoy': f.unidadesHoy,
+    'Valor a costo hoy': Math.round(f.valorCosto),
+  }));
+  const hoja = XLSX.utils.json_to_sheet(datos);
+  XLSX.utils.sheet_add_aoa(hoja, [[`Ventas por categoría ${desde} a ${hasta} — ${alcance}`]], { origin: { r: datos.length + 2, c: 0 } });
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Por categoría');
+  return XLSX.write(libro, { type: 'buffer', bookType: 'xlsx' });
+}
+
 module.exports = {
+  ventasPorCategoria,
+  categoriasExcel,
   atajos,
   leerRango,
   agrupacionPorDefecto,

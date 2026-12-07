@@ -26,6 +26,7 @@
 
   <div class="fx-cliente">
     <div><span>Cliente:</span><b><%= doc.cliente || 'Consumidor final' %></b></div>
+    <% if (doc.cliente_documento) { %><div><span>C.C./NIT:</span><b><%= doc.cliente_documento %></b></div><% } %>
     <% if (doc.m2) { %><div><span>Área:</span><b><%= fmtCant(doc.m2) %> m²</b></div><% } %>
     <% if (doc.vendedor) { %><div><span>Lo atendió:</span><b><%= doc.vendedor %></b></div><% } %>
     <% if (doc.anulada) { %><div><b>*** ANULADA ***</b></div><% } %>
@@ -47,7 +48,9 @@
             <td>
               <%= i.descripcion %>
               <% if (i.detalle) { %><small><%= i.detalle %></small><% } %>
+              <% if (i.color) { %><small><b>Color: <%= i.color %></b></small><% } %>
               <% if (i.defecto) { %><small>Con defecto: <%= i.defecto %></small><% } %>
+              <% if (Number(i.pendiente) > 0) { %><small><b>Por entregar: <%= fmtCant(i.pendiente) %></b></small><% } %>
             </td>
             <td><%= fmtCant(i.cantidad) %></td>
             <td><%= fmt(i.precio_unit) %></td>

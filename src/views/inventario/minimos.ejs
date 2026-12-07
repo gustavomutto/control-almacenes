@@ -1,0 +1,58 @@
+<%- include('../partials/inv_cabecera', { titulo: 'Stock mínimo', activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <div class="panel">
+    <div style="margin-bottom:12px">
+      <h2 style="margin-bottom:2px">Stock mínimo</h2>
+      <p class="ayuda" style="margin:0">Cuando lo disponible de un producto llega a su mínimo, sale la alerta en Facturar, en Productos,
+        en Existencias y en el resumen de la administración. El <b>mínimo general</b> vale para todos los almacenes; si un almacén
+        necesita otro, ponle uno <b>propio</b>. Vacío = sin mínimo.</p>
+    </div>
+    <form method="get" action="/inventario/minimos" class="filtro-fechas">
+      <label class="campo">Mínimos de
+        <select name="almacen" onchange="this.form.submit()">
+          <% if (hayCatalogo) { %><option value="general" <%= general ? 'selected' : '' %>>General (todos los almacenes)</option><% } %>
+          <% sedes.forEach(s => { %><option value="<%= s.id %>" <%= !general && sel.elegido === String(s.id) ? 'selected' : '' %>><%= s.nombre %></option><% }) %>
+        </select>
+      </label>
+      <label class="campo">Buscar <input type="search" name="buscar" value="<%= buscar %>" placeholder="Producto"></label>
+      <button class="btn prim" type="submit">Ver</button>
+    </form>
+
+    <form method="post" action="/inventario/minimos">
+      <input type="hidden" name="almacen" value="<%= sel.elegido %>">
+      <input type="hidden" name="buscar" value="<%= buscar %>">
+      <div class="tabla-scroll" style="max-height:62vh">
+      <table class="tabla">
+        <thead><tr><th>Producto</th><th>Categoría</th><th>Unidad</th>
+          <% if (!general) { %><th class="n">Disponible</th><th class="n">Mínimo general</th><th class="n">Mínimo propio</th><% } else { %><th class="n">Mínimo general</th><% } %>
+        </tr></thead>
+        <tbody>
+          <% filas.forEach(f => { %>
+            <% const bajo = !general && f.minimo > 0 && f.existencias <= f.minimo %>
+            <tr class="<%= bajo ? 'bajo-minimo' : '' %>">
+              <td><%= f.nombre %><%= bajo ? ' ⚠' : '' %></td>
+              <td class="ayuda" style="margin:0"><%= f.categoria || '—' %></td>
+              <td><%= f.unidad %></td>
+              <% if (!general) { %>
+                <td class="n <%= bajo ? 'falta' : '' %>"><%= fmtCant(f.existencias) %></td>
+                <td class="n ayuda"><%= f.general === null || f.general === undefined ? '—' : fmtCant(f.general) %></td>
+                <td class="n"><input class="in n" style="width:100px" type="number" min="0" step="0.01" name="min_<%= f.id %>"
+                  value="<%= f.propio === null || f.propio === undefined ? '' : f.propio %>" placeholder="<%= f.general === null || f.general === undefined ? '' : f.general %>"></td>
+              <% } else { %>
+                <td class="n"><input class="in n" style="width:100px" type="number" min="0" step="0.01" name="min_<%= f.id %>"
+                  value="<%= f.minimo === null || f.minimo === undefined ? '' : f.minimo %>"></td>
+              <% } %>
+            </tr>
+          <% }) %>
+          <% if (filas.length === 0) { %><tr><td colspan="6" class="vacio">No hay productos.</td></tr><% } %>
+        </tbody>
+      </table>
+      </div>
+      <div style="margin-top:14px"><button class="btn cobrar" type="submit">Guardar mínimos</button></div>
+    </form>
+  </div>
+</main>
+</body>
+</html>

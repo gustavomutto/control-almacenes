@@ -1,0 +1,51 @@
+<%- include('../partials/head', { titulo: 'Colores — ' + almacen.nombre }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <p style="margin:0 0 8px"><a href="/almacen/productos">← Productos</a></p>
+  <div class="panel">
+    <h2 style="margin-bottom:2px">Colores</h2>
+    <p class="ayuda" style="margin:0 0 14px">
+      Estos productos tienen un solo precio y un solo inventario; el color no los cambia. Al facturarlos hay que
+      escoger el color, para que en bodega sepan qué entregar. Deja aquí los colores que tienes en el almacén:
+      quita los que se acabaron y agrega los que llegan. También puedes agregar uno al facturar.
+    </p>
+    <div class="tabla-scroll-x">
+    <table class="tabla">
+      <thead><tr><th>Producto</th><th>Categoría</th><th class="n">Hay</th><th>Colores de este almacén</th><th>Agregar color</th></tr></thead>
+      <tbody>
+        <% lista.forEach(p => { %>
+          <tr id="p<%= p.id %>">
+            <td><b><%= p.nombre %></b></td>
+            <td class="ayuda" style="margin:0"><%= p.categoria || '—' %></td>
+            <td class="n"><%= fmtCant(p.existencias) %></td>
+            <td>
+              <div class="chips-color">
+                <% p.colores.forEach(c => { %>
+                  <span class="chip-color"><%= c %>
+                    <form method="post" action="/almacen/colores/<%= p.id %>">
+                      <input type="hidden" name="accion" value="quitar"><input type="hidden" name="color" value="<%= c %>">
+                      <button type="submit" title="Quitar <%= c %>">×</button>
+                    </form>
+                  </span>
+                <% }) %>
+                <% if (!p.colores.length) { %><span class="falta">Sin colores: no se puede facturar hasta agregar uno.</span><% } %>
+              </div>
+            </td>
+            <td>
+              <form method="post" action="/almacen/colores/<%= p.id %>" style="display:flex;gap:6px">
+                <input class="in" name="color" maxlength="40" required placeholder="Ej: MARMOL" style="width:130px">
+                <button class="btn prim mini" type="submit">Agregar</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+        <% if (lista.length === 0) { %><tr><td colspan="5" class="vacio">Ningún producto de este almacén se vende por color.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</main>
+</body>
+</html>
