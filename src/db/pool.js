@@ -21,4 +21,11 @@ const pool = new Pool({
   options: `-c timezone=${ZONA}`,
 });
 
+// Si la base se reinicia (Railway lo hace al actualizarla), las conexiones que estaban
+// quietas se cortan. Sin esto el programa entero se caía; así solo se descarta esa
+// conexión y la siguiente consulta abre una nueva.
+pool.on('error', (err) => {
+  console.error('Se perdió una conexión con la base (se abrirá otra):', err.message);
+});
+
 module.exports = pool;

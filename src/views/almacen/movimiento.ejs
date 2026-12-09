@@ -22,7 +22,7 @@
 
   <div class="panel">
     <h3>Material vendido hoy</h3>
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Material</th><th class="n">Cantidad</th><th>Unidad</th><th class="n">Vendido</th></tr></thead>
       <tbody>
         <% movimiento.vendido.forEach(l => { %>
@@ -75,6 +75,27 @@
   </div>
 
   <div class="panel">
+    <h3>Salió por entrega de facturas anteriores</h3>
+    <p class="ayuda">Mercancía de facturas que se cobraron otro día y se entregaron este día (pestaña Salidas).</p>
+    <table class="tabla">
+      <thead><tr><th>Material</th><th class="n">Cantidad</th><th>Unidad</th><th>Factura</th></tr></thead>
+      <tbody>
+        <% movimiento.entregas.forEach(l => { %>
+          <tr>
+            <td><%= l.material %></td>
+            <td class="n"><%= fmtCant(l.cantidad) %></td>
+            <td><%= l.unidad %></td>
+            <td><%= l.factura_numero ? 'N° ' + l.factura_numero : '' %> <small class="ayuda" style="margin:0">(salida N° <%= l.salida %>)</small></td>
+          </tr>
+        <% }) %>
+        <% if (movimiento.entregas.length === 0) { %>
+          <tr><td colspan="4" class="vacio">No salió mercancía por entregas este día.</td></tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="panel">
     <h3>Entró al inventario</h3>
     <table class="tabla">
       <thead><tr><th>Material</th><th class="n">Cantidad</th><th>Unidad</th><th>De dónde</th></tr></thead>
@@ -104,7 +125,7 @@
 
   <div class="panel">
     <h3>Registro de los últimos días</h3>
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Día</th><th class="n">Facturas</th><th class="n">Unidades vendidas</th><th class="n">Vendido</th><th></th></tr></thead>
       <tbody>
         <% dias.forEach(d => { %>

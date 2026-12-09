@@ -39,12 +39,13 @@ function acumular(destino, origen) {
   return destino;
 }
 
-async function resumenCajas(pool, { desde, hasta }) {
+// `region`: id de una región, 'sin' (almacenes sin región) o vacío (todas).
+async function resumenCajas(pool, { desde, hasta, region = '' }) {
   const rango = [desde, hasta];
 
   const [almacenes, usuarios, ventas, pagos, gastos, arqueos] = await Promise.all([
     pool.query(
-      `SELECT a.id, a.nombre, r.nombre AS region_nombre
+      `SELECT a.id, a.nombre, a.region_id, r.nombre AS region_nombre
          FROM almacenes a LEFT JOIN regiones r ON r.id = a.region_id
         WHERE a.activo = true AND a.es_bodega = false
         ORDER BY r.nombre NULLS LAST, a.nombre`
@@ -155,10 +156,35 @@ async function resumenCajas(pool, { desde, hasta }) {
     };
   });
 
-  const totales = filas.reduce((acc, f) => acumular(acc, f.total), vacio());
+  // Cada región por aparte (lo de Santa Marta con Santa Marta, lo de Valledupar con Valledupar),
+  // con su propio total. Si se escoge una región, solo esa.
+  const filtro = String(region || '');
+  const enFiltro = (f) =>
+    !filtro || (filtro === 'sin' ? !f.almacen.region_id : String(f.almacen.region_id) === filtro);
+  const visibles = filas.filter(enFiltro);
+  const porRegion = new Map();
+  for (const f of visibles) {
+    const clave = f.almacen.region_id || 0;
+    if (!porRegion.has(clave)) {
+      porRegion.set(clave, { id: f.almacen.region_id || null, nombre: f.almacen.region_nombre || 'Sin región', filas: [], total: vacio() });
+    }
+    const r = porRegion.get(clave);
+    r.filas.push(f);
+    acumular(r.total, f.total);
+  }
+  const regiones = [...porRegion.values()].sort(
+    (a1, b1) => (a1.id === null) - (b1.id === null) || a1.nombre.localeCompare(b1.nombre, 'es')
+  );
+  for (const r of regiones) r.conMovimiento = r.filas.some((f) => f.cajas.length > 0);
+
+  const totales = visibles.reduce((acc, f) => acumular(acc, f.total), vacio());
 
   return {
-    filas,
+    filas: visibles,
+    regiones,
+    // Las regiones que hay, para el filtro de la pantalla.
+    regionesTodas: [...new Map(filas.map((f) => [f.almacen.region_id || 0, { id: f.almacen.region_id ? String(f.almacen.region_id) : 'sin', nombre: f.almacen.region_nombre || 'Sin región' }])).values()],
+    region: filtro,
     totales,
     // Para avisar en la pantalla qué nombres de pago entraron en «otros».
     otrosMetodos: [...metodosVistos.entries()].filter(([, t]) => t === 'otros').map(([m]) => m),

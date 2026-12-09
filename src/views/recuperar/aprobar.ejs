@@ -1,0 +1,36 @@
+<%- include('../partials/head', { titulo: 'Aprobar solicitud de clave — Control de almacenes' }) %>
+<div class="caja-sola">
+  <div class="login-caja ancha">
+    <div class="icono-redondo"><%- icono('llave') %></div>
+    <h1>Solicitud de clave</h1>
+    <p>Revisa que sea de quien dice ser. Si apruebas, te damos el link para que esa persona ponga su clave nueva.</p>
+    <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+    <div class="ficha">
+      <div><span>Escribió</span><b><%= s.escrito %></b></div>
+      <div><span>Contacto</span><b><%= s.contacto || '—' %></b></div>
+      <% if (s.usuario_id) { %>
+        <div><span>Cuenta</span><b><%= s.nombre %> · <%= s.usuario %></b></div>
+        <% if (s.almacen) { %><div><span>Almacén</span><b><%= s.almacen %></b></div><% } %>
+      <% } %>
+      <div><span>Pedida</span><b><%= fechaHora(s.creado_en) %></b></div>
+    </div>
+    <form method="post" action="<%= accion %>">
+      <% if (!s.usuario_id) { %>
+        <label class="campo" style="margin-bottom:16px">No encontramos ese usuario. ¿De quién es la cuenta?
+          <select name="usuario_id" required>
+            <option value="">Escoge…</option>
+            <% usuarios.forEach(u => { %>
+              <option value="<%= u.id %>"><%= u.almacen ? u.almacen + ' · ' : '' %><%= u.nombre %> (<%= u.usuario %>)</option>
+            <% }) %>
+          </select>
+        </label>
+      <% } %>
+      <div class="botones-fila">
+        <button class="btn prim" type="submit" name="accion" value="aprobar">Aprobar y crear el link</button>
+        <button class="btn peligro" type="submit" name="accion" value="rechazar" formnovalidate>Rechazar</button>
+      </div>
+    </form>
+  </div>
+</div>
+</body>
+</html>

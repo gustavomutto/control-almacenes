@@ -1,0 +1,80 @@
+<%- include('../partials/inv_cabecera', { titulo: tipo === 'entrada' ? 'Entrada de mercancía' : 'Salida de mercancía', activo }) %>
+<main>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <div class="panel">
+    <h2 style="margin-bottom:2px"><%= tipo === 'entrada' ? 'Entrada de mercancía' : 'Salida de mercancía' %></h2>
+    <p class="ayuda">
+      <% if (tipo === 'entrada') { %>
+        Lo que llega al almacén y no es un traslado: compras al proveedor, devoluciones de clientes, sobrantes.
+        Suma a las existencias y queda en el kardex de cada producto.
+      <% } else { %>
+        Lo que sale del almacén y no es una venta ni un traslado: daños, consumo interno, pérdidas,
+        devoluciones al proveedor. Resta de las existencias y queda en el kardex con su motivo.
+      <% } %>
+    </p>
+
+    <div class="rejilla tres">
+      <% if (sedes.length > 1) { %>
+        <label class="campo">Almacén
+          <select id="invAlmacen" onchange="location.href='/inventario/<%= tipo %>?almacen=' + this.value">
+            <% sedes.forEach(s => { %>
+              <option value="<%= s.id %>" <%= sel.elegido === String(s.id) ? 'selected' : '' %>><%= s.nombre %><%= s.es_bodega ? ' (bodega)' : '' %></option>
+            <% }) %>
+          </select>
+        </label>
+      <% } else { %>
+        <div class="campo">Almacén <b style="padding:9px 0"><%= sel.nombre %></b></div>
+      <% } %>
+      <label class="campo">Motivo
+        <select id="invMotivo">
+          <option value="">Escoger…</option>
+          <% motivos.forEach(m => { %><option><%= m %></option><% }) %>
+        </select>
+      </label>
+      <label class="campo">Nota <input class="in" id="invNota" type="text" maxlength="300"
+        placeholder="<%= tipo === 'entrada' ? 'Ej: factura del proveedor 4521' : 'Ej: se partieron en el cargue' %>"></label>
+    </div>
+
+    <div class="buscador" style="margin-top:16px">
+      <input id="buscar" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Buscar producto y presionar Enter" aria-label="Buscar producto">
+      <p class="pista">Para varias unidades escribe la cantidad primero: <b>10*tubo</b></p>
+      <ul id="sugerencias" class="sugerencias" hidden></ul>
+    </div>
+
+    <details class="pegar-lista" style="margin-top:12px">
+      <summary><b>¿Son muchos productos?</b> Pega una lista copiada de Excel o escrita, una línea por producto.</summary>
+      <p class="ayuda" style="margin:8px 0">Sirven dos columnas de Excel (producto y cantidad, en cualquier orden) o líneas como <b>40 tubo pvc 1/2</b>.</p>
+      <textarea id="invLista" rows="7" style="width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px" placeholder="TUBO PVC 1/2&#9;40&#10;CODO 1/2&#9;120&#10;25 lamina nacional"></textarea>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">
+        <button class="btn linea" id="invPegar" type="button">Agregar la lista</button>
+        <span class="ayuda" id="invPegarAviso" style="margin:0"></span>
+      </div>
+    </details>
+
+    <table class="tabla" style="margin-top:12px">
+      <thead><tr><th>Producto</th><th class="n">Hay ahora</th><th class="n">Cantidad que <%= tipo === 'entrada' ? 'entra' : 'sale' %></th><th class="n">Queda</th><th></th></tr></thead>
+      <tbody id="invLineas"></tbody>
+    </table>
+    <div class="vacio" id="invVacio">Busca un producto arriba y presiona Enter para agregarlo.</div>
+
+    <div class="cobro" style="margin-top:16px">
+      <div class="total"><span>Unidades que <%= tipo === 'entrada' ? 'entran' : 'salen' %></span><strong id="invUnidades">0</strong></div>
+      <div class="acciones">
+        <button class="btn sec" id="invLimpiar" type="button">Limpiar</button>
+        <button class="btn cobrar" id="invGuardar" type="button">Guardar <%= tipo %></button>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  window.INV = {
+    modo: '<%= tipo %>',
+    almacenId: <%= Number(sel.elegido) || 0 %>,
+    endpoint: '/inventario/<%= tipo %>',
+    productos: <%- JSON.stringify(productos).replace(/</g, '\\u003c') %>
+  };
+</script>
+<script src="/js/inventario.js?v=<%= v %>"></script>
+</body>
+</html>

@@ -7,21 +7,39 @@
 // La diferencia entre las dos es una sola bandera, `conCosto`. Todo lo demás es igual.
 
 const { leerInventario } = require('./importar');
+const { limpiarNombre, claveNombre, buscarPorNombre } = require('./productos');
 
 // Paso 1: leer el archivo y decir qué se crearía y qué se actualizaría. No toca la base.
 async function revisarInventario(pool, almacenId, buffer) {
   const lectura = leerInventario(buffer);
   if (lectura.filas.length === 0) return { ...lectura, filas: [] };
 
+  // Se compara por el nombre sin mayúsculas, tildes ni espacios de sobra: «TUBO 1/2» en el
+  // archivo es el mismo «Tubo 1/2» que ya existe. Antes la revisión decía «se actualiza» pero
+  // al guardar se creaba otro producto; ahora la revisión y el guardado usan la misma regla.
   const { rows: existentes } = await pool.query(
-    'SELECT id, nombre, unidad, precio_venta, precio_costo, existencias FROM productos WHERE almacen_id = $1',
+    `SELECT id, nombre, nombre_clave, unidad, precio_venta, precio_costo, existencias, activo
+       FROM productos WHERE almacen_id = $1 ORDER BY activo DESC, id`,
     [almacenId]
   );
-  const porNombre = new Map(existentes.map((p) => [p.nombre.toLowerCase(), p]));
+  const porClave = new Map();
+  for (const p of existentes) if (!porClave.has(p.nombre_clave)) porClave.set(p.nombre_clave, p);
 
+  const vistas = new Set();
   const filas = lectura.filas.map((f) => {
-    const actual = porNombre.get(f.nombre.toLowerCase());
-    return { ...f, accion: actual ? 'actualizar' : 'crear', actual: actual || null };
+    const nombre = limpiarNombre(f.nombre);
+    const clave = claveNombre(nombre);
+    const actual = porClave.get(clave) || null;
+    // El mismo producto dos veces en el archivo: la segunda fila actualiza a la primera.
+    const repetidaEnArchivo = vistas.has(clave);
+    vistas.add(clave);
+    return {
+      ...f,
+      nombre,
+      accion: actual || repetidaEnArchivo ? 'actualizar' : 'crear',
+      actual,
+      repetidaEnArchivo,
+    };
   });
 
   return {
@@ -37,7 +55,10 @@ async function revisarInventario(pool, almacenId, buffer) {
 }
 
 // Paso 2: guardar. Todo dentro de una transacción: o entra el archivo completo, o no entra nada.
-async function aplicarInventario(pool, { almacenId, filas, modo = 'reemplazar', invertir = false, conCosto = false }) {
+async function aplicarInventario(
+  pool,
+  { almacenId, filas, modo = 'reemplazar', invertir = false, conCosto = false, usuarioId = null }
+) {
   if (!almacenId) throw new Error('Falta el almacén.');
   if (!Array.isArray(filas) || filas.length === 0) throw new Error('No hay nada que importar.');
 
@@ -47,41 +68,64 @@ async function aplicarInventario(pool, { almacenId, filas, modo = 'reemplazar', 
   try {
     await client.query('BEGIN');
     for (const f of filas) {
-      const nombre = String(f.nombre || '').trim();
+      const nombre = limpiarNombre(f.nombre);
       if (!nombre) continue;
 
       // Si el archivo traía las columnas de precio cambiadas, se enderezan antes de guardar.
       const venta = Number(invertir ? f.precio_costo : f.precio_venta) || 0;
       const costo = conCosto ? Number(invertir ? f.precio_venta : f.precio_costo) || 0 : 0;
+      const unidad = String(f.unidad || 'unidad').slice(0, 30);
+      const existencias = Number(f.existencias) || 0;
+      const controla = f.controla_stock !== false;
 
-      const { rows } = await client.query(
-        `INSERT INTO productos (almacen_id, nombre, unidad, precio_venta, precio_costo, existencias, controla_stock)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (almacen_id, nombre) DO UPDATE SET
-           unidad = EXCLUDED.unidad,
-           precio_venta = EXCLUDED.precio_venta,
-           -- El costo solo lo toca quien puede verlo; si no, se deja el que ya estaba.
-           precio_costo = CASE WHEN $9 THEN EXCLUDED.precio_costo ELSE productos.precio_costo END,
-           existencias = CASE WHEN $8 = 'sumar' THEN productos.existencias + EXCLUDED.existencias
-                              ELSE EXCLUDED.existencias END,
-           controla_stock = EXCLUDED.controla_stock,
-           activo = true,
-           actualizado_en = now()
-         RETURNING (xmax = 0) AS fue_creado`,
-        [
-          almacenId,
-          nombre,
-          String(f.unidad || 'unidad').slice(0, 30),
-          venta,
-          costo,
-          Number(f.existencias) || 0,
-          f.controla_stock !== false,
-          modo === 'sumar' ? 'sumar' : 'reemplazar',
-          conCosto,
-        ]
-      );
-      if (rows[0].fue_creado) creados++;
-      else actualizados++;
+      // ¿Ya existe en ESTE almacén, escrito como sea? Entonces se actualiza ese, no se crea otro.
+      const actual = await buscarPorNombre(client, almacenId, nombre, { bloquear: true });
+      if (actual) {
+        const { rows: antes } = await client.query('SELECT existencias FROM productos WHERE id = $1', [actual.id]);
+        await client.query(
+          `UPDATE productos SET
+             unidad = $2,
+             precio_venta = $3,
+             -- El costo solo lo toca quien puede verlo; si no, se deja el que ya estaba.
+             precio_costo = CASE WHEN $7 THEN $4 ELSE precio_costo END,
+             existencias = CASE WHEN $6 = 'sumar' THEN existencias + $5 ELSE $5 END,
+             controla_stock = $8,
+             activo = true,
+             actualizado_en = now()
+           WHERE id = $1`,
+          [actual.id, unidad, venta, costo, existencias, modo === 'sumar' ? 'sumar' : 'reemplazar', conCosto, controla]
+        );
+        // El cambio de existencias queda en el kardex, como cualquier otro movimiento.
+        const diferencia = modo === 'sumar' ? existencias : existencias - Number(antes[0].existencias);
+        if (diferencia) {
+          await client.query(
+            `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por)
+             VALUES ($1,$2,$3,$4,$5)`,
+            [
+              actual.id,
+              modo === 'sumar' && diferencia > 0 ? 'entrada' : 'ajuste',
+              diferencia,
+              modo === 'sumar' ? 'Carga de Excel (se sumó)' : 'Carga de Excel (existencias reemplazadas)',
+              usuarioId,
+            ]
+          );
+        }
+        actualizados++;
+      } else {
+        const { rows: nuevo } = await client.query(
+          `INSERT INTO productos (almacen_id, nombre, unidad, precio_venta, precio_costo, existencias, controla_stock)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+          [almacenId, nombre, unidad, venta, costo, existencias, controla]
+        );
+        if (existencias) {
+          await client.query(
+            `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por)
+             VALUES ($1,'entrada',$2,'Existencias iniciales (carga de Excel)',$3)`,
+            [nuevo[0].id, existencias, usuarioId]
+          );
+        }
+        creados++;
+      }
     }
     await client.query('COMMIT');
   } catch (err) {

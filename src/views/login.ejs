@@ -1,19 +1,37 @@
 <%- include('partials/head', { titulo: 'Ingresar — Control de almacenes' }) %>
-<main>
-  <div class="login-caja">
-    <h1>Control de almacenes</h1>
-    <p>Ingresa con el usuario y clave de tu almacén.</p>
-    <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
-    <form method="post" action="/login">
-      <label class="campo" style="margin-bottom:12px">Usuario
-        <input type="text" name="usuario" autocomplete="username" autocapitalize="off" required autofocus>
-      </label>
-      <label class="campo" style="margin-bottom:20px">Clave
-        <input type="password" name="password" autocomplete="current-password" required>
-      </label>
-      <button class="btn prim" type="submit" style="width:100%">Entrar</button>
-    </form>
-  </div>
-</main>
+<div class="entrada">
+  <% if (modoPrueba) { %><div class="franja-prueba">COPIA DE PRUEBA — lo que hagas aquí no afecta los almacenes reales</div><% } %>
+  <section class="entrada-lado" aria-hidden="true">
+    <div class="entrada-marca"><span class="marca-logo">C</span> Control de almacenes</div>
+    <div class="entrada-frase">
+      <h2>Ventas, cajas e inventario de todos tus almacenes.</h2>
+      <p>Factura, cuadra la caja y mira lo que hay en cada sede desde un mismo lugar.</p>
+    </div>
+    <div class="entrada-puntos"><span>Facturación</span><span>Cajas por región</span><span>Inventario y traslados</span></div>
+  </section>
+  <section class="entrada-form">
+    <div class="login-caja">
+      <h1>Bienvenido</h1>
+      <p>Entra con el usuario y la clave de tu almacén.</p>
+      <% if (typeof aviso !== 'undefined' && aviso) { %><div class="mensaje ok"><%= aviso %></div><% } %>
+      <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+      <form method="post" action="/login">
+        <label class="campo">Usuario
+          <input type="text" name="usuario" value="<%= typeof usuarioPrevio !== 'undefined' ? usuarioPrevio : '' %>" autocomplete="username" autocapitalize="off" spellcheck="false" required <%= typeof usuarioPrevio !== 'undefined' && usuarioPrevio ? '' : 'autofocus' %>>
+        </label>
+        <label class="campo campo-clave">Clave
+          <input type="password" name="password" autocomplete="current-password" required <%= typeof usuarioPrevio !== 'undefined' && usuarioPrevio ? 'autofocus' : '' %>>
+          <button type="button" class="ver-clave" aria-label="Mostrar la clave" aria-pressed="false" title="Mostrar la clave"><%- icono('ojo') %></button>
+        </label>
+        <div class="mayus" role="status">Tienes las MAYÚSCULAS activadas.</div>
+        <button class="btn prim grande" type="submit">Entrar</button>
+      </form>
+      <div class="entrada-pie">
+        <a href="/recuperar"><%- icono('llave') %> ¿Olvidaste tu clave o tu usuario?</a>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="/js/clave.js?v=<%= v %>"></script>
 </body>
 </html>

@@ -1,0 +1,49 @@
+<%- include('../partials/inv_cabecera', { titulo: 'Traslados', activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+
+  <% if (sedes.length > 1) { %>
+    <div class="panel" style="padding-bottom:6px">
+      <label class="campo" style="max-width:320px">Almacén que envía
+        <select onchange="location.href='/inventario/traslados?origen=' + this.value">
+          <% sedes.forEach(s => { %>
+            <option value="<%= s.id %>" <%= sel.elegido === String(s.id) ? 'selected' : '' %>><%= s.nombre %><%= s.es_bodega ? ' (bodega)' : '' %></option>
+          <% }) %>
+        </select>
+      </label>
+    </div>
+  <% } %>
+
+  <%- include('../partials/traslado_form', { origenNombre: sel.nombre, destinos, hoy }) %>
+
+  <div class="panel">
+    <h3>Traslados recientes</h3>
+    <table data-paginar class="tabla">
+      <thead><tr><th>Fecha</th><th>N°</th><th>Sale de</th><th>Llega a</th><th>Quién</th><th></th></tr></thead>
+      <tbody>
+        <% recientes.forEach(t => { %>
+          <tr class="<%= t.anulado ? 'anulada' : '' %>">
+            <td><%= fechaISO(t.fecha) %></td>
+            <td><%= t.numero %><%= t.anulado ? ' (anulado)' : '' %></td>
+            <td><%= t.origen_nombre %></td>
+            <td><%= t.destino_nombre %></td>
+            <td><%= t.registrado_nombre || '—' %></td>
+            <td class="n"><a class="btn linea mini" href="/inventario/traslados/imprimir/<%= t.id %>?auto=0">Ver / imprimir</a></td>
+          </tr>
+        <% }) %>
+        <% if (recientes.length === 0) { %><tr><td colspan="6" class="vacio">Todavía no hay traslados.</td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
+</main>
+<script>
+window.APP = {
+  productos: <%- JSON.stringify(productos.map(p => ({ id: p.id, nombre: p.nombre, unidad: p.unidad, existencias: Number(p.existencias), stock: p.controla_stock }))).replace(/</g, '\\u003c') %>,
+  origenFijo: <%= Number(sel.elegido) || 0 %>,
+  endpoint: '/inventario/traslados'
+};
+</script>
+<script src="/js/traslado.js?v=<%= v %>"></script>
+</body>
+</html>

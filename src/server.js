@@ -10,6 +10,8 @@ const pool = require('./db/pool');
 const authRoutes = require('./routes/auth');
 const almacenRoutes = require('./routes/almacen');
 const jefaRoutes = require('./routes/jefa');
+const inventarioRoutes = require('./routes/inventario');
+const recuperarRoutes = require('./routes/recuperar');
 const { requireLogin } = require('./middleware/auth');
 
 const app = express();
@@ -31,6 +33,8 @@ const SELLO =
   process.env.RAILWAY_GIT_COMMIT_SHA ||
   crypto.randomBytes(6).toString('hex');
 app.locals.v = SELLO.slice(0, 12);
+// En una copia de prueba se ve una franja roja en todas las pantallas, para no confundirla con la real.
+app.locals.modoPrueba = Boolean(process.env.MODO_PRUEBA);
 
 app.use(
   express.static(path.join(__dirname, '..', 'public'), {
@@ -70,23 +74,66 @@ app.locals.fechaISO = (d) => {
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 };
 
+// Fecha y hora de un momento (timestamp) contadas en la hora del negocio, no la del servidor.
+const ZONA_NEGOCIO = process.env.ZONA_HORARIA || 'America/Bogota';
+const formatoMomento = new Intl.DateTimeFormat('es-CO', {
+  timeZone: ZONA_NEGOCIO,
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+app.locals.fechaHora = (d) => (d ? formatoMomento.format(new Date(d)) : '');
+app.locals.icono = require('./lib/iconos').icono;
+
 app.use((req, res, next) => {
   res.locals.usuario = req.session.usuario || null;
   next();
 });
 
+// Al administrador se le avisa en el menú si hay solicitudes de clave sin revisar.
+// Se consulta como mucho una vez por minuto.
+let pendientesClave = { n: 0, hasta: 0 };
+app.use(async (req, res, next) => {
+  if (!req.session.usuario || req.session.usuario.rol !== 'admin' || req.method !== 'GET') return next();
+  try {
+    if (Date.now() > pendientesClave.hasta) {
+      const { rows } = await pool.query("SELECT COUNT(*)::int AS n FROM recuperaciones WHERE estado = 'pendiente'");
+      pendientesClave = { n: rows[0].n, hasta: Date.now() + 60000 };
+    }
+    res.locals.solicitudesClave = pendientesClave.n;
+  } catch (err) {
+    res.locals.solicitudesClave = 0;
+  }
+  next();
+});
+app.locals.olvidarPendientesClave = () => (pendientesClave.hasta = 0);
+
 app.use('/', authRoutes);
+app.use('/recuperar', recuperarRoutes);
 app.use('/almacen', requireLogin(['almacen']), almacenRoutes);
 app.use('/jefa', requireLogin(['jefa', 'admin']), jefaRoutes);
+// Inventario: existencias, kardex, entradas, salidas, conteos y traslados. Sin dinero.
+app.use('/inventario', requireLogin(['inventario', 'jefa', 'admin']), inventarioRoutes);
 
 app.get('/', (req, res) => {
   if (!req.session.usuario) return res.redirect('/login');
   if (req.session.usuario.rol === 'almacen') return res.redirect('/almacen');
+  if (req.session.usuario.rol === 'inventario') return res.redirect('/inventario');
   return res.redirect('/jefa');
 });
 
 app.use((req, res) => {
   res.status(404).render('404');
+});
+
+// Un error inesperado en una pantalla: se anota y se muestra un aviso, sin tumbar el programa.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error(err);
+  if (res.headersSent) return;
+  res.status(500).send('<p style="font-family:sans-serif;padding:24px">Ocurrió un error. Vuelve atrás e intenta de nuevo.</p>');
 });
 
 const PORT = process.env.PORT || 3000;

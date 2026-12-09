@@ -1,0 +1,62 @@
+<%- include('../partials/inv_cabecera', { titulo: 'Conteo físico', activo }) %>
+<main>
+  <div class="panel">
+    <h2 style="margin-bottom:2px">Conteo físico</h2>
+    <p class="ayuda">
+      Cuenta lo que hay de verdad y escríbelo. Solo se guardan los productos donde escribas algo: puedes
+      contar una estantería hoy y otra mañana. Donde lo contado no coincide con el sistema, el sistema se
+      corrige y la diferencia queda en el kardex como «Conteo físico».
+    </p>
+
+    <div class="rejilla tres">
+      <% if (sedes.length > 1) { %>
+        <label class="campo">Almacén
+          <select onchange="location.href='/inventario/conteo?almacen=' + this.value">
+            <% sedes.forEach(s => { %>
+              <option value="<%= s.id %>" <%= sel.elegido === String(s.id) ? 'selected' : '' %>><%= s.nombre %><%= s.es_bodega ? ' (bodega)' : '' %></option>
+            <% }) %>
+          </select>
+        </label>
+      <% } else { %>
+        <div class="campo">Almacén <b style="padding:9px 0"><%= sel.nombre %></b></div>
+      <% } %>
+      <label class="campo">Buscar en la lista <input class="in" type="search" id="conteoBuscar" placeholder="Ej: tubo" autocomplete="off"></label>
+      <label class="campo">Nota <input class="in" id="invNota" type="text" maxlength="300" placeholder="Ej: estantería 3, contó Juan"></label>
+    </div>
+
+    <p class="ayuda" id="conteoEstado" style="margin:12px 0">Todavía no has contado nada.</p>
+
+    <div class="tabla-scroll" style="max-height:60vh">
+      <table class="tabla tabla-conteo">
+        <thead><tr><th>Producto</th><th>Unidad</th><th class="n">El sistema dice</th><th class="n">Contado</th><th class="n">Diferencia</th></tr></thead>
+        <tbody>
+          <% productos.forEach(p => { %>
+            <tr data-id="<%= p.id %>" data-nombre="<%= p.nombre.toLowerCase() %>" data-sistema="<%= p.existencias %>">
+              <td><%= p.nombre %></td>
+              <td><%= p.unidad %></td>
+              <td class="n"><%= fmtCant(p.existencias) %></td>
+              <td class="n"><input class="in n" type="number" min="0" step="0.01" inputmode="decimal" data-contado style="width:100px"></td>
+              <td class="n" data-dif>—</td>
+            </tr>
+          <% }) %>
+          <% if (productos.length === 0) { %>
+            <tr><td colspan="5" class="vacio">Este almacén no tiene productos con control de inventario.</td></tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cobro" style="margin-top:16px">
+      <div class="total"><span>Productos con diferencia</span><strong id="conteoDif">0</strong></div>
+      <div class="acciones">
+        <button class="btn cobrar" id="invGuardar" type="button">Guardar conteo</button>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  window.INV = { modo: 'conteo', almacenId: <%= Number(sel.elegido) || 0 %>, endpoint: '/inventario/conteo' };
+</script>
+<script src="/js/inventario.js?v=<%= v %>"></script>
+</body>
+</html>

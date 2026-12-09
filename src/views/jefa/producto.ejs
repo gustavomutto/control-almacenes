@@ -70,7 +70,7 @@
       </div>
       <a class="btn linea mini" href="<%= enlaceExcel %>">Descargar en Excel</a>
     </div>
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th><%= agrupar === 'dia' ? 'Día' : agrupar === 'semana' ? 'Semana' : 'Mes' %></th><th class="n">Unidades</th><th class="n">Vendido</th><th class="n">Facturas</th></tr></thead>
       <tbody>
         <% det.porPeriodo.forEach(p => { %>
@@ -126,7 +126,7 @@
 
   <div class="panel">
     <h3>Factura por factura</h3>
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead>
         <tr><th>Fecha</th><th>Sede</th><th>N°</th><th>Cliente</th><th>Vendió</th>
             <th class="n">Cant.</th><th class="n">Precio</th><th class="n">Total línea</th></tr>

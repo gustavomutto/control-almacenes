@@ -209,7 +209,7 @@ CREATE TABLE IF NOT EXISTS traslado_items (
 -- Un movimiento de inventario ahora también puede venir de un traslado.
 ALTER TABLE movimientos_inventario DROP CONSTRAINT IF EXISTS movimientos_inventario_tipo_check;
 ALTER TABLE movimientos_inventario ADD CONSTRAINT movimientos_inventario_tipo_check
-  CHECK (tipo IN ('entrada','venta','ajuste','anulacion','traslado'));
+  CHECK (tipo IN ('entrada','venta','ajuste','anulacion','traslado','salida'));
 ALTER TABLE movimientos_inventario ADD COLUMN IF NOT EXISTS traslado_id INTEGER
   REFERENCES traslados(id) ON DELETE SET NULL;
 
@@ -306,3 +306,115 @@ CREATE TABLE IF NOT EXISTS unificaciones (
   registrado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
   creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ===================== UN PRODUCTO, UNA SOLA VEZ POR ALMACÉN =====================
+-- «Tubo 1/2», «TUBO 1/2» y «tubo  1/2 » son el mismo producto. La regla vieja solo comparaba
+-- el nombre exacto, y por eso el Excel, los traslados y el catálogo creaban repetidos cuando el
+-- nombre venía escrito distinto. `nombre_clave` es el nombre sin mayúsculas, sin tildes y sin
+-- espacios de sobra: con eso se reconoce el producto. Cada almacén sigue teniendo los suyos.
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS nombre_clave TEXT
+  GENERATED ALWAYS AS (
+    lower(translate(regexp_replace(btrim(nombre), '\s+', ' ', 'g'), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))
+  ) STORED;
+CREATE INDEX IF NOT EXISTS idx_productos_clave ON productos (almacen_id, nombre_clave);
+
+-- Candado en la base: dos productos ACTIVOS con el mismo nombre en el mismo almacén no
+-- pueden existir. Si hoy ya hay repetidos, el candado se pone solo en el primer despliegue
+-- después de juntarlos (Reparar → Productos repetidos); mientras tanto el sistema igual
+-- evita crear más, porque busca por nombre_clave antes de crear.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM productos WHERE activo GROUP BY almacen_id, nombre_clave HAVING COUNT(*) > 1
+  ) THEN
+    CREATE UNIQUE INDEX IF NOT EXISTS productos_unico_por_almacen
+      ON productos (almacen_id, nombre_clave) WHERE activo;
+  END IF;
+END $$;
+
+
+-- ===================== ROL INVENTARIO =====================
+-- Quien maneja el inventario ve productos, existencias y movimientos, y registra entradas,
+-- salidas, conteos y traslados. No ve nada de dinero. Puede tener un almacén asignado (solo
+-- ve ese) o ninguno (ve todos).
+ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_rol_check;
+ALTER TABLE usuarios ADD CONSTRAINT usuarios_rol_check
+  CHECK (rol IN ('almacen','jefa','admin','inventario'));
+ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS rol_almacen_coherente;
+ALTER TABLE usuarios ADD CONSTRAINT rol_almacen_coherente CHECK (
+  (rol = 'almacen' AND almacen_id IS NOT NULL)
+  OR (rol IN ('jefa','admin') AND almacen_id IS NULL)
+  OR rol = 'inventario'
+);
+
+-- ===================== DOCUMENTOS DE INVENTARIO =====================
+-- Cada entrada de mercancía, salida (daño, consumo, pérdida…) y conteo físico queda como un
+-- documento numerado por almacén, con sus líneas. Sus movimientos van al kardex.
+CREATE TABLE IF NOT EXISTS inventario_docs (
+  id SERIAL PRIMARY KEY,
+  almacen_id INTEGER NOT NULL REFERENCES almacenes(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL CHECK (tipo IN ('entrada','salida','conteo')),
+  numero INTEGER NOT NULL,
+  motivo TEXT NOT NULL,
+  nota TEXT,
+  registrado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+  anulado BOOLEAN NOT NULL DEFAULT false,
+  anulado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  anulado_en TIMESTAMPTZ,
+  UNIQUE (almacen_id, tipo, numero)
+);
+
+CREATE TABLE IF NOT EXISTS inventario_doc_lineas (
+  id SERIAL PRIMARY KEY,
+  doc_id INTEGER NOT NULL REFERENCES inventario_docs(id) ON DELETE CASCADE,
+  producto_id INTEGER REFERENCES productos(id) ON DELETE SET NULL,
+  descripcion TEXT NOT NULL,
+  unidad TEXT NOT NULL DEFAULT 'unidad',
+  -- Lo que se movió (con signo: + entra, − sale). En un conteo, la diferencia.
+  cantidad NUMERIC(14,3) NOT NULL,
+  -- Solo en los conteos: lo que decía el sistema y lo que se contó.
+  sistema NUMERIC(14,3),
+  contado NUMERIC(14,3)
+);
+
+ALTER TABLE movimientos_inventario ADD COLUMN IF NOT EXISTS inventario_doc_id INTEGER
+  REFERENCES inventario_docs(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_inv_docs_almacen ON inventario_docs (almacen_id, creado_en);
+CREATE INDEX IF NOT EXISTS idx_inv_lineas_doc ON inventario_doc_lineas (doc_id);
+CREATE INDEX IF NOT EXISTS idx_movimientos_doc_inv ON movimientos_inventario (inventario_doc_id);
+CREATE INDEX IF NOT EXISTS idx_movimientos_creado ON movimientos_inventario (creado_en);
+
+-- ===================== SALIDAS POR ENTREGA DE FACTURA =====================
+-- El almacén saca mercancía de una factura que se cobró antes y se entrega hoy. La factura
+-- de referencia (número y fecha) se escribe a mano y es obligatoria. Si ese número es una
+-- factura del sistema de ese almacén, queda enlazada.
+ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS factura_numero TEXT;
+ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS factura_fecha DATE;
+ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS factura_doc_id INTEGER
+  REFERENCES documentos(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_inv_docs_factura ON inventario_docs (almacen_id, factura_numero)
+  WHERE factura_numero IS NOT NULL;
+
+-- Recuperar clave o usuario. Quien olvidó su clave hace la solicitud desde el login; al
+-- administrador le llega un correo para aprobarla y, al aprobar, recibe el link para poner
+-- la clave nueva (se lo pasa a la persona). De los dos enlaces solo se guarda el hash:
+-- quien lea la base no puede usarlos.
+CREATE TABLE IF NOT EXISTS recuperaciones (
+  id SERIAL PRIMARY KEY,
+  usuario_id INTEGER REFERENCES usuarios(id) ON DELETE CASCADE,
+  escrito TEXT NOT NULL,            -- lo que la persona escribió: su usuario o su almacén
+  contacto TEXT,                    -- nombre y celular, para saber a quién pasarle el link
+  estado TEXT NOT NULL DEFAULT 'pendiente'
+    CHECK (estado IN ('pendiente','aprobada','rechazada','usada')),
+  aprobar_hash TEXT NOT NULL UNIQUE,
+  clave_hash TEXT UNIQUE,
+  correo_enviado BOOLEAN NOT NULL DEFAULT false,
+  ip TEXT,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decidido_en TIMESTAMPTZ,
+  decidido_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  link_vence TIMESTAMPTZ,
+  usado_en TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS recuperaciones_estado ON recuperaciones (estado, creado_en DESC);

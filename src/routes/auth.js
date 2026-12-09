@@ -6,7 +6,12 @@ const router = express.Router();
 
 router.get('/login', (req, res) => {
   if (req.session.usuario) return res.redirect('/');
-  res.render('login', { error: null });
+  const cambio = req.query.ok === 'clave';
+  res.render('login', {
+    error: null,
+    aviso: cambio ? 'Listo, tu clave quedó cambiada. Entra con tu usuario y la clave nueva.' : null,
+    usuarioPrevio: cambio ? String(req.query.u || '').slice(0, 60) : '',
+  });
 });
 
 router.post('/login', async (req, res) => {
@@ -24,7 +29,7 @@ router.post('/login', async (req, res) => {
     const fila = rows[0];
     const ok = fila && (await bcrypt.compare(password || '', fila.password_hash));
     if (!ok) {
-      return res.status(401).render('login', { error: 'Usuario o clave incorrectos.' });
+      return res.status(401).render('login', { error: 'Usuario o clave incorrectos.', usuarioPrevio: String(usuario || '').trim().slice(0, 60) });
     }
 
     req.session.usuario = {

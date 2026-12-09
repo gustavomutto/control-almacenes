@@ -1,0 +1,59 @@
+<%- include('../partials/inv_cabecera', { titulo: nombres[doc.tipo] + ' N° ' + doc.numero, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok no-print"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error no-print"><%= error %></div><% } %>
+  <div class="panel documento-inv">
+    <div class="fila-filtro">
+      <div>
+        <h2 style="margin-bottom:2px"><%= nombres[doc.tipo] %> N° <%= doc.numero %><%= doc.anulado ? ' — ANULADA' : '' %></h2>
+        <p class="ayuda" style="margin:0">
+          <%= doc.almacen %> · <%= fecha %>, <%= hora %> · <%= doc.quien || '—' %><br>
+          Motivo: <b><%= doc.motivo %></b><% if (doc.factura_numero) { %> · <b><%= textoFactura(doc.factura_numero, doc.factura_fecha) %></b><%= doc.factura_doc_id ? ' (está en el sistema)' : '' %><% } %><% if (doc.nota) { %> · <%= doc.nota %><% } %>
+          <% if (doc.anulado) { %><br>Anulado por <%= doc.anulado_quien || '—' %> el <%= fechaHora(doc.anulado_en) %>.<% } %>
+        </p>
+      </div>
+      <div class="no-print" style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn linea" href="/inventario/documentos">← Documentos</a>
+        <button class="btn linea" type="button" onclick="window.print()">Imprimir</button>
+        <% if (!doc.anulado) { %>
+          <form method="post" action="/inventario/documentos/<%= doc.id %>/anular"
+                onsubmit="return confirm('¿Anular este documento? El inventario vuelve a como estaba antes de registrarlo.')">
+            <button class="btn peligro" type="submit">Anular</button>
+          </form>
+        <% } %>
+      </div>
+    </div>
+
+    <table class="tabla" style="margin-top:14px">
+      <thead>
+        <% if (doc.tipo === 'conteo') { %>
+          <tr><th>Producto</th><th>Unidad</th><th class="n">El sistema decía</th><th class="n">Contado</th><th class="n">Diferencia</th></tr>
+        <% } else { %>
+          <tr><th>Producto</th><th>Unidad</th><th class="n">Cantidad que <%= doc.tipo === 'entrada' ? 'entró' : 'salió' %></th></tr>
+        <% } %>
+      </thead>
+      <tbody>
+        <% lineas.forEach(l => { %>
+          <tr>
+            <td><% if (l.producto_id) { %><a href="/inventario/producto/<%= l.producto_id %>"><%= l.descripcion %></a><% } else { %><%= l.descripcion %><% } %></td>
+            <td><%= l.unidad %></td>
+            <% if (doc.tipo === 'conteo') { %>
+              <td class="n"><%= fmtCant(l.sistema) %></td>
+              <td class="n"><b><%= fmtCant(l.contado) %></b></td>
+              <td class="n <%= l.cantidad === 0 ? 'cuadra' : l.cantidad < 0 ? 'falta' : 'sobra' %>">
+                <%= l.cantidad === 0 ? 'Cuadra' : (l.cantidad > 0 ? '+' : '') + fmtCant(l.cantidad) %>
+              </td>
+            <% } else { %>
+              <td class="n"><b><%= fmtCant(Math.abs(l.cantidad)) %></b></td>
+            <% } %>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+    <div class="firmas-inv">
+      <div>Entregó</div><div>Recibió</div>
+    </div>
+  </div>
+</main>
+</body>
+</html>

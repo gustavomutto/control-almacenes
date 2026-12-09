@@ -1,0 +1,27 @@
+<%- include('../partials/head', { titulo: 'Clave nueva — Control de almacenes' }) %>
+<div class="caja-sola">
+  <div class="login-caja">
+    <div class="icono-redondo"><%- icono('llave') %></div>
+    <h1>Pon tu clave nueva</h1>
+    <p>Hola, <b><%= s.nombre %></b>. Tu usuario es:</p>
+    <div class="ficha" style="text-align:center;font-size:20px;font-weight:800;letter-spacing:.02em"><%= s.usuario %></div>
+    <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+    <form method="post">
+      <input type="text" name="usuario" value="<%= s.usuario %>" autocomplete="username" hidden>
+      <label class="campo campo-clave">Clave nueva
+        <input type="password" name="clave" minlength="<%= minimo %>" autocomplete="new-password" required autofocus>
+        <button type="button" class="ver-clave" aria-label="Mostrar la clave" aria-pressed="false" title="Mostrar la clave"><%- icono('ojo') %></button>
+      </label>
+      <label class="campo campo-clave">Repítela
+        <input type="password" name="repetir" minlength="<%= minimo %>" autocomplete="new-password" required>
+        <button type="button" class="ver-clave" aria-label="Mostrar la clave" aria-pressed="false" title="Mostrar la clave"><%- icono('ojo') %></button>
+      </label>
+      <div class="mayus" role="status">Tienes las MAYÚSCULAS activadas.</div>
+      <p class="ayuda" style="margin:-4px 0 16px">Mínimo <%= minimo %> caracteres. Al guardarla se cierra la sesión en los equipos donde estaba abierta.</p>
+      <button class="btn prim grande" type="submit">Guardar clave nueva</button>
+    </form>
+  </div>
+</div>
+<script src="/js/clave.js?v=<%= v %>"></script>
+</body>
+</html>

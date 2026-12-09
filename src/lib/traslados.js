@@ -9,6 +9,7 @@
 // cuando el almacén de destino venda, la ganancia le sale bien sin que nadie toque nada.
 
 const { hoyISO } = require('./fecha');
+const { buscarPorNombre, limpiarNombre } = require('./productos');
 
 async function siguienteNumero(client, origenId) {
   // Bloquea el almacén para que dos traslados simultáneos no tomen el mismo consecutivo.
@@ -92,28 +93,40 @@ async function crearTraslado(pool, { origenId, destinoId, usuarioId, cuerpo }) {
         );
       }
 
-      // Entra a destino. Si el producto no existe allá, se crea con el mismo nombre, unidad y
-      // costo; si ya existe, solo se le suma la cantidad y se le completa el costo si estaba en 0.
-      const { rows: destinoProducto } = await client.query(
-        `INSERT INTO productos (almacen_id, nombre, unidad, precio_venta, precio_costo, existencias, controla_stock)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (almacen_id, nombre) DO UPDATE SET
-           existencias = productos.existencias + EXCLUDED.existencias,
-           precio_costo = CASE WHEN productos.precio_costo = 0 THEN EXCLUDED.precio_costo ELSE productos.precio_costo END,
-           precio_venta = CASE WHEN productos.precio_venta = 0 THEN EXCLUDED.precio_venta ELSE productos.precio_venta END,
-           activo = true,
-           actualizado_en = now()
-         RETURNING id`,
-        [
-          destino,
-          producto.nombre,
-          producto.unidad,
-          producto.precio_venta,
-          producto.precio_costo,
-          cantidad,
-          producto.controla_stock,
-        ]
-      );
+      // Entra a destino. Si el producto ya existe allá —escrito como sea: «TUBO 1/2» o
+      // «tubo 1/2»— se le suma la cantidad y se le completa el costo si estaba en 0. Solo si
+      // no existe se crea, con el mismo nombre, unidad y costo. Antes se comparaba el nombre
+      // exacto y un nombre escrito distinto creaba un producto repetido en la otra sede.
+      const yaExiste = await buscarPorNombre(client, destino, producto.nombre, { bloquear: true });
+      let destinoProducto;
+      if (yaExiste) {
+        ({ rows: destinoProducto } = await client.query(
+          `UPDATE productos SET
+             existencias = existencias + $2,
+             precio_costo = CASE WHEN precio_costo = 0 THEN $3 ELSE precio_costo END,
+             precio_venta = CASE WHEN precio_venta = 0 THEN $4 ELSE precio_venta END,
+             activo = true,
+             actualizado_en = now()
+           WHERE id = $1
+           RETURNING id`,
+          [yaExiste.id, cantidad, producto.precio_costo, producto.precio_venta]
+        ));
+      } else {
+        ({ rows: destinoProducto } = await client.query(
+          `INSERT INTO productos (almacen_id, nombre, unidad, precio_venta, precio_costo, existencias, controla_stock)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           RETURNING id`,
+          [
+            destino,
+            limpiarNombre(producto.nombre),
+            producto.unidad,
+            producto.precio_venta,
+            producto.precio_costo,
+            cantidad,
+            producto.controla_stock,
+          ]
+        ));
+      }
 
       await client.query(
         `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, traslado_id, nota, registrado_por)

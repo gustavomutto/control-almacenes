@@ -9,7 +9,9 @@ const { detectarInvertidos, repararInvertidos, repararCostos } = require('../lib
 const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados } = require('../lib/traslados');
 const { resumenCajas } = require('../lib/cajas');
 const { sugerirRepetidos, unificarProductos } = require('../lib/unificar');
+const { contarRepetidos } = require('../lib/productos');
 const historial = require('../lib/historial');
+const rec = require('../lib/recuperar');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
 const router = express.Router();
@@ -126,7 +128,7 @@ function rangoCajas(req) {
 
 router.get('/cajas', async (req, res) => {
   const { desde, hasta } = rangoCajas(req);
-  const resumen = await resumenCajas(pool, { desde, hasta });
+  const resumen = await resumenCajas(pool, { desde, hasta, region: String(req.query.region || '').slice(0, 10) });
   res.render('jefa/cajas', {
     resumen,
     desde,
@@ -138,8 +140,9 @@ router.get('/cajas', async (req, res) => {
 
 router.get('/cajas/excel', async (req, res) => {
   const { desde, hasta } = rangoCajas(req);
-  const resumen = await resumenCajas(pool, { desde, hasta });
-  const archivo = `cajas_${desde}${desde === hasta ? '' : '_a_' + hasta}.xlsx`;
+  const resumen = await resumenCajas(pool, { desde, hasta, region: String(req.query.region || '').slice(0, 10) });
+  const nombreRegion = resumen.region ? (resumen.regiones[0] ? resumen.regiones[0].nombre : 'region') : '';
+  const archivo = `cajas_${nombreRegion ? nombreRegion.replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase() + '_' : ''}${desde}${desde === hasta ? '' : '_a_' + hasta}.xlsx`;
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${archivo}"`);
   res.send(cajasExcel(resumen, { desde, hasta }));
@@ -565,6 +568,14 @@ function datosUnificar(req) {
     recalcularCosto: req.body.recalcular_costo === '1',
     marcarDefecto: req.body.marcar_defecto === '1',
     descontarInventario: req.body.descontar === '1',
+    // Mismo nombre escrito distinto: las existencias se juntan (o se ponen las contadas).
+    sumarExistencias: req.body.sumar === '1',
+    // Si son el mismo producto escrito distinto, no fueron ventas con defecto.
+    ...(req.body.sumar === '1' ? { marcarDefecto: false } : {}),
+    existenciasFinal:
+      req.body.existencias_final === undefined || req.body.existencias_final === ''
+        ? null
+        : Number(req.body.existencias_final),
   };
 }
 
@@ -572,7 +583,16 @@ async function pantallaRepetidos(req, res, extra = {}) {
   const almacenes = (await pool.query(SQL_ALMACENES)).rows.filter((a) => a.activo);
   const elegido = Number(req.query.almacen || req.body.almacen_id) || (almacenes[0] && almacenes[0].id) || null;
   const almacen = almacenes.find((a) => a.id === elegido) || null;
-  const datos = almacen ? await sugerirRepetidos(pool, almacen.id) : { productos: [], sugerencias: [] };
+  const [datos, conteo] = await Promise.all([
+    almacen ? sugerirRepetidos(pool, almacen.id) : { productos: [], mismoNombre: [], sugerencias: [] },
+    contarRepetidos(pool),
+  ]);
+  // Resumen de todas las sedes, para saber de una dónde hay repetidos.
+  const resumenSedes = almacenes.map((a) => ({
+    almacen: a,
+    grupos: conteo.get(a.id) ? conteo.get(a.id).grupos : 0,
+    productos: conteo.get(a.id) ? conteo.get(a.id).productos : 0,
+  }));
   const { rows: historial } = almacen
     ? await pool.query(
         `SELECT u.*, p.nombre AS producto_nombre, us.nombre AS quien
@@ -588,7 +608,9 @@ async function pantallaRepetidos(req, res, extra = {}) {
     almacenes,
     almacen,
     productos: datos.productos,
+    mismoNombre: datos.mismoNombre,
     sugerencias: datos.sugerencias,
+    resumenSedes,
     historial,
     previo: null,
     mensaje: req.query.ok || null,
@@ -720,7 +742,7 @@ router.get('/traslados', async (req, res) => {
 
   const [almacenes, historial, productos] = await Promise.all([
     pool.query(SQL_ALMACENES),
-    listarTraslados(pool, { almacenId: almacenFiltro || null, desde, hasta, limite: 200 }),
+    listarTraslados(pool, { almacenId: almacenFiltro || null, desde, hasta, limite: 500 }),
     origen
       ? pool.query(
           `SELECT id, nombre, unidad, existencias, controla_stock
@@ -986,6 +1008,7 @@ router.post('/importar/aplicar', async (req, res) => {
 
   try {
     const { creados, actualizados } = await aplicarInventario(pool, {
+      usuarioId: req.session.usuario.id,
       almacenId,
       filas,
       modo: req.body.modo_existencias,
@@ -1035,6 +1058,45 @@ router.get('/admin', soloAdmin, async (req, res) => {
   });
 });
 
+// ---------- Solicitudes de clave (solo el administrador) ----------
+// Lo mismo que se aprueba desde el correo, por si el correo no llegó.
+function soloAdministrador(req, res, next) {
+  if (req.session.usuario.rol !== 'admin') return res.status(403).render('403');
+  next();
+}
+
+router.get('/recuperaciones', soloAdministrador, async (req, res) => {
+  const [lista, usuarios] = await Promise.all([rec.listar(pool), rec.usuariosParaEscoger(pool)]);
+  res.render('jefa/recuperaciones', {
+    lista,
+    usuarios,
+    correoListo: require('../lib/correo').configurado(),
+    correoAdmin: require('../lib/correo').CORREO_ADMIN,
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+    activo: 'admin',
+  });
+});
+
+router.post('/recuperaciones/:id(\\d+)/aprobar', soloAdministrador, async (req, res) => {
+  const r = await rec.aprobar(pool, {
+    id: req.params.id,
+    usuarioId: req.body.usuario_id,
+    decididoPor: req.session.usuario.id,
+    base: rec.urlBase(req),
+  });
+  req.app.locals.olvidarPendientesClave();
+  if (r.error) return res.redirect('/jefa/recuperaciones?error=' + encodeURIComponent(r.error));
+  res.set('Cache-Control', 'no-store');
+  res.render('recuperar/link', { r, horas: rec.HORAS_LINK, conBarra: true });
+});
+
+router.post('/recuperaciones/:id(\\d+)/rechazar', soloAdministrador, async (req, res) => {
+  const r = await rec.rechazar(pool, { id: req.params.id, decididoPor: req.session.usuario.id });
+  req.app.locals.olvidarPendientesClave();
+  res.redirect('/jefa/recuperaciones?' + (r.error ? 'error=' + encodeURIComponent(r.error) : 'ok=' + encodeURIComponent('Solicitud rechazada.')));
+});
+
 router.post('/admin/regiones', soloAdmin, async (req, res) => {
   const { nombre } = req.body;
   if (!nombre || !nombre.trim()) return res.redirect('/jefa/admin');
@@ -1075,11 +1137,44 @@ router.post('/admin/almacenes', soloAdmin, async (req, res) => {
 router.post('/admin/almacenes/:id/actualizar', soloAdmin, async (req, res) => {
   const { region_id, papel, bodega_de } = req.body;
   const esBodega = Boolean(bodega_de) && String(bodega_de) !== String(req.params.id);
-  await pool.query(
-    'UPDATE almacenes SET region_id = $1, papel = $2, es_bodega = $3, bodega_de = $4 WHERE id = $5',
-    [region_id || null, papelValido(papel), esBodega, esBodega ? Number(bodega_de) : null, req.params.id]
+  const { rows: antes } = await pool.query('SELECT nombre, encabezado FROM almacenes WHERE id = $1', [req.params.id]);
+  if (antes.length === 0) return res.redirect('/jefa/admin?error=' + encodeURIComponent('Almacén no encontrado.'));
+  const viejo = antes[0].nombre;
+  const nombre = String(req.body.nombre === undefined ? viejo : req.body.nombre).replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!nombre) return res.redirect('/jefa/admin?error=' + encodeURIComponent('El almacén necesita un nombre.'));
+  const { rows: otro } = await pool.query('SELECT 1 FROM almacenes WHERE lower(nombre) = lower($1) AND id <> $2', [nombre, req.params.id]);
+  if (otro.length) return res.redirect('/jefa/admin?error=' + encodeURIComponent(`Ya hay otro almacén que se llama «${nombre}».`));
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `UPDATE almacenes SET nombre = $1, region_id = $2, papel = $3, es_bodega = $4, bodega_de = $5,
+              -- El encabezado de la factura cambia con el nombre si era el mismo nombre.
+              encabezado = CASE WHEN encabezado = '' OR encabezado = $7 THEN $1 ELSE encabezado END
+        WHERE id = $6`,
+      [nombre, region_id || null, papelValido(papel), esBodega, esBodega ? Number(bodega_de) : null, req.params.id, viejo]
+    );
+    // El usuario de la caja se muestra con el nombre del almacén.
+    await client.query(
+      `UPDATE usuarios SET nombre = $1 WHERE almacen_id = $2 AND rol = 'almacen' AND nombre = $3`,
+      [nombre, req.params.id, viejo]
+    );
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return res.redirect('/jefa/admin?error=' + encodeURIComponent('No se pudo guardar: ' + err.message));
+  } finally {
+    client.release();
+  }
+  res.redirect(
+    '/jefa/admin?ok=' +
+      encodeURIComponent(
+        viejo === nombre
+          ? 'Almacén actualizado.'
+          : `«${viejo}» ahora se llama «${nombre}». Sus facturas, productos y usuarios no cambian (el usuario para entrar sigue siendo el mismo).`
+      )
   );
-  res.redirect('/jefa/admin?ok=' + encodeURIComponent('Almacén actualizado.'));
 });
 
 // Borrar un almacén elimina TODO lo suyo (productos, facturas, gastos, usuarios).
@@ -1125,7 +1220,8 @@ router.post('/admin/usuarios', soloAdmin, async (req, res) => {
   try {
     await pool.query(
       `INSERT INTO usuarios (almacen_id, usuario, password_hash, nombre, rol) VALUES ($1,$2,$3,$4,$5)`,
-      [rol === 'almacen' ? almacen_id : null, limpio, hash, nombre.trim(), rol]
+      // Inventario puede tener un almacén (solo ve ese) o ninguno (ve todos).
+      [rol === 'almacen' || (rol === 'inventario' && almacen_id) ? almacen_id : null, limpio, hash, nombre.trim(), rol]
     );
   } catch (err) {
     return res.redirect('/jefa/admin?error=' + encodeURIComponent('Ese nombre de usuario ya existe.'));
@@ -1154,8 +1250,14 @@ router.post('/admin/usuarios/:id/editar', soloAdmin, async (req, res) => {
   const { rows } = await pool.query('SELECT rol, almacen_id FROM usuarios WHERE id = $1', [req.params.id]);
   if (rows.length === 0) return res.redirect('/jefa/admin?error=' + encodeURIComponent('Usuario no encontrado.'));
 
-  // Solo el personal de almacén tiene almacén; jefa y admin no.
-  const nuevoAlmacen = rows[0].rol === 'almacen' ? almacen_id || rows[0].almacen_id : null;
+  // El personal de almacén siempre tiene almacén; inventario puede tener uno o ninguno (todos);
+  // jefa y admin no.
+  const nuevoAlmacen =
+    rows[0].rol === 'almacen'
+      ? almacen_id || rows[0].almacen_id
+      : rows[0].rol === 'inventario'
+      ? almacen_id || null
+      : null;
 
   try {
     await pool.query('UPDATE usuarios SET usuario = $1, nombre = $2, almacen_id = $3, papel = $4 WHERE id = $5', [

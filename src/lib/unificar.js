@@ -17,6 +17,8 @@
 
 // Palabras que indican que el producto se creó para una unidad con defecto, o que no
 // distinguen un producto de otro. No cuentan al comparar nombres.
+const { asegurarCandado } = require('./productos');
+
 const PALABRAS_RUIDO = new Set([
   'defecto', 'defectos', 'defectuoso', 'defectuosa', 'danado', 'danada', 'rayado', 'rayada', 'rayados', 'rayadas',
   'golpeado', 'golpeada', 'averiado', 'averiada', 'partido', 'partida', 'roto', 'rota', 'saldo', 'saldos',
@@ -35,11 +37,16 @@ function palabras(nombre) {
     .filter((t) => t && !PALABRAS_RUIDO.has(t));
 }
 
-// Sugerencias: productos SIN costo cuyo nombre contiene todas las palabras de un producto
-// CON costo del mismo almacén. Es solo una ayuda: nada se junta sin que alguien lo revise.
+// Dos clases de repetidos, siempre dentro de UN almacén (el mismo producto en dos sedes no es
+// un repetido: cada sede tiene el suyo):
+//  · «mismoNombre»: el mismo nombre escrito distinto («Tubo 1/2» y «TUBO 1/2»). Salían del
+//    Excel, de los traslados y del catálogo cuando solo se comparaba el nombre exacto.
+//  · «sugerencias»: productos SIN costo cuyo nombre contiene todas las palabras de uno CON
+//    costo («TUBO 1/2 DEFECTO» dentro de «TUBO 1/2»): los creados para vender con defecto.
+// Es solo una ayuda: nada se junta sin que alguien lo revise.
 async function sugerirRepetidos(pool, almacenId) {
   const { rows } = await pool.query(
-    `SELECT p.id, p.nombre, p.unidad, p.precio_venta::float8 AS precio_venta,
+    `SELECT p.id, p.nombre, p.nombre_clave, p.unidad, p.precio_venta::float8 AS precio_venta,
             p.precio_costo::float8 AS precio_costo, p.existencias::float8 AS existencias,
             COALESCE(v.lineas, 0)::int AS lineas, COALESCE(v.unidades, 0)::float8 AS unidades
        FROM productos p
@@ -54,11 +61,40 @@ async function sugerirRepetidos(pool, almacenId) {
     [almacenId]
   );
 
-  const conCosto = rows.filter((p) => p.precio_costo > 0).map((p) => ({ ...p, claves: palabras(p.nombre) }));
+  // 1. El mismo nombre escrito distinto. Se queda el que tenga costo, más ventas y más
+  //    existencias (en ese orden); los demás son los repetidos.
+  const porClave = new Map();
+  for (const p of rows) {
+    if (!porClave.has(p.nombre_clave)) porClave.set(p.nombre_clave, []);
+    porClave.get(p.nombre_clave).push(p);
+  }
+  const enMismoNombre = new Set();
+  const mismoNombre = [];
+  for (const lista of porClave.values()) {
+    if (lista.length < 2) continue;
+    const orden = lista
+      .slice()
+      .sort(
+        (a, b) =>
+          (b.precio_costo > 0) - (a.precio_costo > 0) || b.unidades - a.unidades || b.existencias - a.existencias || a.id - b.id
+      );
+    orden.forEach((p) => enMismoNombre.add(p.id));
+    mismoNombre.push({
+      real: orden[0],
+      repetidos: orden.slice(1),
+      existenciasJuntas: orden.reduce((t, p) => t + p.existencias, 0),
+    });
+  }
+  mismoNombre.sort((a, b) => a.real.nombre.localeCompare(b.real.nombre, 'es'));
+
+  // 2. Los creados para vender una unidad con defecto.
+  const conCosto = rows
+    .filter((p) => p.precio_costo > 0)
+    .map((p) => ({ ...p, claves: palabras(p.nombre) }));
   const grupos = new Map();
 
   for (const d of rows) {
-    if (d.precio_costo > 0) continue;
+    if (d.precio_costo > 0 || enMismoNombre.has(d.id)) continue;
     const suyas = new Set(palabras(d.nombre));
     if (suyas.size === 0) continue;
 
@@ -77,6 +113,7 @@ async function sugerirRepetidos(pool, almacenId) {
 
   return {
     productos: rows,
+    mismoNombre,
     sugerencias: [...grupos.values()].sort((a, b) => a.real.nombre.localeCompare(b.real.nombre, 'es')),
   };
 }
@@ -94,8 +131,23 @@ async function resumenFacturas(client, ids) {
 
 async function unificarProductos(
   pool,
-  { almacenId, realId, repetidoIds, recalcularCosto = true, marcarDefecto = true, descontarInventario = true, usuarioId, aplicar }
+  {
+    almacenId,
+    realId,
+    repetidoIds,
+    recalcularCosto = true,
+    marcarDefecto = true,
+    descontarInventario = true,
+    // Para el «mismo nombre escrito distinto»: cada repetido tiene sus propias existencias
+    // (de verdad), así que se suman al que se queda en vez de descontar ventas. Si alguien
+    // contó y sabe cuántas hay, `existenciasFinal` manda.
+    sumarExistencias = false,
+    existenciasFinal = null,
+    usuarioId,
+    aplicar,
+  }
 ) {
+  if (sumarExistencias) descontarInventario = false;
   const ids = [...new Set((repetidoIds || []).map(Number))].filter((n) => n > 0 && n !== Number(realId));
   if (!Number(realId)) throw new Error('Escoge el producto que se queda.');
   if (ids.length === 0) throw new Error('Marca al menos un producto repetido para juntar.');
@@ -123,6 +175,7 @@ async function unificarProductos(
     const antes = await resumenFacturas(client, facturas);
 
     const detalle = [];
+    let sumaRepetidos = 0;
     for (const id of ids) {
       const { rows } = await client.query(
         'SELECT * FROM productos WHERE id = $1 AND almacen_id = $2 FOR UPDATE',
@@ -175,6 +228,19 @@ async function unificarProductos(
         );
       }
 
+      if (sumarExistencias) {
+        // Sus existencias pasan al que se queda (abajo) y este queda en cero.
+        sumaRepetidos += Number(rep.existencias) || 0;
+        if (Number(rep.existencias)) {
+          await client.query(
+            `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por)
+             VALUES ($1, 'ajuste', $2, $3, $4)`,
+            [rep.id, -Number(rep.existencias), `Unificado con «${real.nombre}»`.slice(0, 200), usuarioId || null]
+          );
+        }
+        await client.query('UPDATE productos SET existencias = 0 WHERE id = $1', [rep.id]);
+      }
+
       await client.query('UPDATE productos SET activo = false, actualizado_en = now() WHERE id = $1', [rep.id]);
       await client.query(
         `INSERT INTO unificaciones
@@ -199,6 +265,29 @@ async function unificarProductos(
 
     if (detalle.length === 0) throw new Error('Esos productos no son de este almacén.');
 
+    // Mismo nombre escrito distinto: el que se queda se lleva las existencias de todos (o las
+    // que alguien contó), con su movimiento de ajuste para que quede la huella.
+    const existenciasSugeridas = existenciasAntes + sumaRepetidos;
+    if (sumarExistencias && real.controla_stock) {
+      const pedido = existenciasFinal === null || existenciasFinal === '' ? NaN : Number(existenciasFinal);
+      const final = Number.isFinite(pedido) ? pedido : existenciasSugeridas;
+      const { rows: act } = await client.query('SELECT existencias::float8 AS e FROM productos WHERE id = $1', [real.id]);
+      const diferencia = final - act[0].e;
+      if (diferencia) {
+        await client.query('UPDATE productos SET existencias = $1, actualizado_en = now() WHERE id = $2', [final, real.id]);
+        await client.query(
+          `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por)
+           VALUES ($1, 'ajuste', $2, $3, $4)`,
+          [
+            real.id,
+            diferencia,
+            `Unificado: existencias de ${detalle.map((d) => '«' + d.nombre + '»').join(', ')}`.slice(0, 200),
+            usuarioId || null,
+          ]
+        );
+      }
+    }
+
     // La ganancia de las facturas tocadas se vuelve a calcular con los costos nuevos.
     if (recalcularCosto && facturas.length) {
       await client.query(
@@ -216,6 +305,8 @@ async function unificarProductos(
 
     if (aplicar) await client.query('COMMIT');
     else await client.query('ROLLBACK');
+    // Si ya no quedan repetidos, se pone el candado para que no vuelvan a aparecer.
+    if (aplicar) await asegurarCandado(pool);
 
     return {
       aplicado: Boolean(aplicar),
@@ -232,7 +323,9 @@ async function unificarProductos(
       facturas: facturas.length,
       antes,
       despues,
-      opciones: { recalcularCosto, marcarDefecto, descontarInventario },
+      sumaRepetidos,
+      existenciasSugeridas,
+      opciones: { recalcularCosto, marcarDefecto, descontarInventario, sumarExistencias },
     };
   } catch (err) {
     await client.query('ROLLBACK');

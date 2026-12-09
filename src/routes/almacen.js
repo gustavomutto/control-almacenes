@@ -14,8 +14,10 @@ const {
 } = require('../lib/impresion');
 const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados } = require('../lib/traslados');
 const { movimientoDelDia, ultimosDias, movimientoExcel } = require('../lib/movimiento');
+const kardex = require('../lib/kardex');
 const { inventarioExcel } = require('../lib/importar');
 const { revisarInventario, aplicarInventario, filasParaFormulario } = require('../lib/inventario');
+const { limpiarNombre, buscarPorNombre } = require('../lib/productos');
 const {
   listarRapidos,
   rapidosParaVender,
@@ -109,40 +111,59 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
     responder(req, res, { destino, error });
   }
 
-  // Agregar. Si ya existe uno con el mismo nombre no se duplica: se actualiza, y sus
-  // existencias no se tocan (para eso está «Entró»).
+  // Agregar. Si en ESTE almacén ya existe uno con ese nombre —escrito como sea: «TUBO 1/2»,
+  // «tubo 1/2»— no se crea otro: se actualiza ese, y sus existencias no se tocan (para eso
+  // está «Entró»). Si estaba quitado del catálogo, vuelve.
   router.post(prefijo, pasos, async (req, res) => {
     try {
-      const nombre = String(req.body.nombre || '').trim();
+      const nombre = limpiarNombre(req.body.nombre);
       if (!nombre) return responder(req, res, { destino, error: 'El producto necesita un nombre.' });
+      const almacenId = almacenDe(req);
+      const unidad = String(req.body.unidad || 'unidad').trim() || 'unidad';
+      const precio = conPrecio ? Number(req.body.precio_venta) || 0 : 0;
+      const controla = verdadero(req.body.controla_stock);
 
       // El personal del almacén NO define el precio de costo; eso lo hacen admin/jefa.
-      const { rows } = await pool.query(
-        `INSERT INTO productos (almacen_id, nombre, unidad, precio_venta, existencias, controla_stock)
-         VALUES ($1,$2,$3,$4,$5,$6)
-         ON CONFLICT (almacen_id, nombre) DO UPDATE
-           SET unidad = EXCLUDED.unidad,
-               precio_venta = CASE WHEN $7 THEN EXCLUDED.precio_venta ELSE productos.precio_venta END,
-               controla_stock = EXCLUDED.controla_stock, activo = true, actualizado_en = now()
-         RETURNING id, (xmax = 0) AS fue_creado`,
-        [
-          almacenDe(req),
-          nombre,
-          String(req.body.unidad || 'unidad').trim(),
-          conPrecio ? Number(req.body.precio_venta) || 0 : 0,
-          Number(req.body.existencias) || 0,
-          verdadero(req.body.controla_stock),
-          conPrecio,
-        ]
-      );
+      const actual = await buscarPorNombre(pool, almacenId, nombre);
+      let id;
+      let mensaje;
+      if (actual) {
+        await pool.query(
+          `UPDATE productos
+              SET unidad = $2,
+                  precio_venta = CASE WHEN $3 THEN $4 ELSE precio_venta END,
+                  controla_stock = $5, activo = true, actualizado_en = now()
+            WHERE id = $1`,
+          [actual.id, unidad, conPrecio, precio, controla]
+        );
+        id = actual.id;
+        mensaje =
+          actual.nombre === nombre
+            ? `«${nombre}» actualizado.`
+            : `Ya existía «${actual.nombre}» en ${lugar}: se actualizó ese en vez de crear otro igual.`;
+      } else {
+        const iniciales = Number(req.body.existencias) || 0;
+        const { rows } = await pool.query(
+          `INSERT INTO productos (almacen_id, nombre, unidad, precio_venta, existencias, controla_stock)
+           VALUES ($1,$2,$3,$4,$5,$6)
+           RETURNING id`,
+          [almacenId, nombre, unidad, precio, iniciales, controla]
+        );
+        id = rows[0].id;
+        if (iniciales) {
+          await pool.query(
+            `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por)
+             VALUES ($1,'entrada',$2,'Existencias iniciales al crear el producto',$3)`,
+            [id, iniciales, req.session.usuario.id]
+          );
+        }
+        mensaje = `«${nombre}» agregado.`;
+      }
 
       responder(req, res, {
         destino,
-        ok: 'Producto guardado.',
-        json: {
-          producto: await leerProducto(rows[0].id),
-          mensaje: rows[0].fue_creado ? `«${nombre}» agregado.` : `«${nombre}» actualizado.`,
-        },
+        ok: mensaje,
+        json: { producto: await leerProducto(id), mensaje, yaExistia: Boolean(actual) },
       });
     } catch (err) {
       fallo(req, res, err);
@@ -153,8 +174,17 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
   // descripción y del precio, así que cambiar el nombre o el precio aquí no las altera.
   router.post(`${prefijo}/:id/editar`, pasos, async (req, res) => {
     try {
-      const nombre = String(req.body.nombre || '').trim();
+      const nombre = limpiarNombre(req.body.nombre);
       if (!nombre) return responder(req, res, { destino, error: 'El producto necesita un nombre.' });
+
+      // Renombrar no puede dejar dos productos con el mismo nombre en el mismo almacén.
+      const otro = await buscarPorNombre(pool, almacenDe(req), nombre, { excepto: Number(req.params.id) });
+      if (otro && otro.activo) {
+        return responder(req, res, {
+          destino,
+          error: `Ya hay otro producto que se llama «${otro.nombre}» en ${lugar}.`,
+        });
+      }
 
       const { rows } = await pool.query(
         `UPDATE productos
@@ -241,6 +271,21 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
 
   router.post(`${prefijo}/:id/activar`, pasos, async (req, res) => {
     try {
+      // Devolverlo no puede dejar dos activos con el mismo nombre (por ejemplo, un repetido
+      // que se juntó con otro y quedó quitado).
+      const { rows: este } = await pool.query('SELECT nombre FROM productos WHERE id = $1 AND almacen_id = $2', [
+        req.params.id,
+        almacenDe(req),
+      ]);
+      if (este.length) {
+        const otro = await buscarPorNombre(pool, almacenDe(req), este[0].nombre, { excepto: Number(req.params.id) });
+        if (otro && otro.activo) {
+          return responder(req, res, {
+            destino,
+            error: `No se puede devolver: «${otro.nombre}» ya está en ${lugar} con ese mismo nombre.`,
+          });
+        }
+      }
       const { rows } = await pool.query(
         'UPDATE productos SET activo = true, actualizado_en = now() WHERE id = $1 AND almacen_id = $2 RETURNING id, nombre',
         [req.params.id, almacenDe(req)]
@@ -525,10 +570,18 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
         [documentoId]
       );
       for (const i of viejos) {
-        await client.query(
+        const { rowCount } = await client.query(
           'UPDATE productos SET existencias = existencias + $1 WHERE id = $2 AND controla_stock = true',
           [i.cantidad, i.producto_id]
         );
+        // Queda en el kardex: sin esto, corregir una factura movía el inventario sin dejar huella.
+        if (rowCount) {
+          await client.query(
+            `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, documento_id, nota, registrado_por)
+             VALUES ($1,'anulacion',$2,$3,$4,$5)`,
+            [i.producto_id, i.cantidad, documentoId, `Factura ${anterior.numero} corregida: vuelve lo que tenía`, usuario.id]
+          );
+        }
       }
     }
     await client.query('DELETE FROM documento_items WHERE documento_id = $1', [documentoId]);
@@ -605,8 +658,8 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
         ]);
         await client.query(
           `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, documento_id, nota, registrado_por)
-           VALUES ($1,'ajuste',$2,$3,$4,$5)`,
-          [i.producto_id, -i.cantidad, documentoId, `Factura ${anterior.numero} editada`, usuario.id]
+           VALUES ($1,'venta',$2,$3,$4,$5)`,
+          [i.producto_id, -i.cantidad, documentoId, `Factura ${anterior.numero} corregida`, usuario.id]
         );
       }
     }
@@ -1407,6 +1460,7 @@ router.post('/productos/importar/aplicar', async (req, res) => {
 
   try {
     const { creados, actualizados } = await aplicarInventario(pool, {
+      usuarioId: req.session.usuario.id,
       almacenId,
       filas,
       modo: req.body.modo_existencias,
@@ -1516,6 +1570,7 @@ router.post('/bodega/importar/aplicar', conBodega, async (req, res) => {
   }
   try {
     const { creados, actualizados } = await aplicarInventario(pool, {
+      usuarioId: req.session.usuario.id,
       almacenId: req.bodega.id,
       filas,
       modo: req.body.modo_existencias,
@@ -1539,7 +1594,7 @@ router.get('/bodega/traslados', conBodega, async (req, res) => {
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [req.bodega.id]
     ),
-    listarTraslados(pool, { almacenId: req.bodega.id, limite: 60 }),
+    listarTraslados(pool, { almacenId: req.bodega.id, limite: 300 }),
   ]);
 
   res.render('almacen/bodega_traslados', {
@@ -1642,7 +1697,7 @@ router.get('/traslados', async (req, res) => {
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [almacenId]
     ),
-    listarTraslados(pool, { almacenId, limite: 60 }),
+    listarTraslados(pool, { almacenId, limite: 300 }),
   ]);
 
   const proximo = await pool.query('SELECT COALESCE(MAX(numero),0) + 1 AS n FROM traslados WHERE origen_id = $1', [
@@ -1707,6 +1762,70 @@ router.get('/traslados/imprimir/:id', async (req, res) => {
     fechaTexto: fechaTexto(datos.traslado.fecha),
     volver: '/almacen/traslados',
     auto: req.query.auto !== '0',
+  });
+});
+
+// ============================ SALIDAS (ENTREGA DE FACTURAS) ============================
+// Mercancía de una factura que se cobró antes y hoy se entrega. La factura de referencia
+// (número y fecha) se escribe a mano y es obligatoria. El almacén no puede anular: si se
+// equivocó, lo anula la jefa, el administrador o inventario.
+
+router.get('/salidas', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const hoy = hoyISO();
+  const desde = new Date(Date.parse(hoy + 'T12:00:00Z') - 90 * 86400000).toISOString().slice(0, 10);
+  const [almacen, productos, historial] = await Promise.all([
+    cargarAlmacen(almacenId),
+    pool.query(
+      `SELECT id, nombre, unidad, existencias::float8 AS existencias
+         FROM productos WHERE almacen_id = $1 AND activo = true AND controla_stock = true ORDER BY nombre`,
+      [almacenId]
+    ),
+    kardex.listarDocumentos(pool, { almacenIds: [almacenId], desde, hasta: hoy, tipo: 'salida' }),
+  ]);
+  res.render('almacen/salidas', {
+    almacen,
+    productos: productos.rows,
+    historial,
+    hoy,
+    textoFactura: kardex.textoFactura,
+    activo: 'salidas',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.post('/salidas', express.json({ limit: '256kb' }), async (req, res) => {
+  try {
+    const r = await kardex.registrarMovimiento(pool, {
+      almacenId: req.session.usuario.almacenId,
+      tipo: 'salida',
+      motivo: kardex.MOTIVO_ENTREGA,
+      nota: req.body.nota,
+      lineas: req.body.lineas,
+      usuarioId: req.session.usuario.id,
+      factura: req.body.factura,
+      confirmado: req.body.confirmado === true,
+    });
+    res.json({ ok: true, id: r.id, numero: r.numero, ver: `/almacen/salidas/${r.id}?nueva=1` });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message, aviso: Boolean(err.aviso) });
+  }
+});
+
+router.get('/salidas/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const datos = await kardex.cargarDocumento(pool, { docId: req.params.id, almacenIds: [almacenId] });
+  if (!datos || datos.doc.tipo !== 'salida') return res.status(404).render('404');
+  const almacen = await cargarAlmacen(almacenId);
+  res.render('almacen/salida', {
+    almacen,
+    ...datos,
+    textoFactura: kardex.textoFactura,
+    hora: horaTexto(datos.doc.creado_en),
+    fecha: fechaTexto(kardex.iso(datos.doc.creado_en)),
+    nueva: req.query.nueva === '1',
+    activo: 'salidas',
   });
 });
 

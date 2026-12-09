@@ -1,0 +1,87 @@
+<%- include('../partials/inv_cabecera', { titulo: 'Existencias', activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+
+  <div class="panel">
+    <div style="margin-bottom:12px">
+      <h2 style="margin-bottom:2px">Existencias de hoy</h2>
+      <p class="ayuda" style="margin:0">
+        <b><%= sel.nombre %></b>. Lo que dice el sistema que hay ahora. Toca un producto para ver todo lo que le ha pasado.
+      </p>
+    </div>
+
+    <form method="get" action="/inventario" class="filtro-fechas">
+      <% if (sedes.length > 1) { %>
+        <label class="campo">Almacén
+          <select name="almacen" onchange="this.form.submit()">
+            <option value="todos" <%= sel.elegido === 'todos' ? 'selected' : '' %>>Todos</option>
+            <% sedes.forEach(s => { %>
+              <option value="<%= s.id %>" <%= sel.elegido === String(s.id) ? 'selected' : '' %>><%= s.nombre %><%= s.es_bodega ? ' (bodega)' : '' %></option>
+            <% }) %>
+          </select>
+        </label>
+      <% } %>
+      <label class="campo">Producto
+        <input type="search" name="buscar" value="<%= buscar %>" placeholder="Ej: tubo, teja" autocomplete="off">
+      </label>
+      <label class="campo">Mostrar
+        <select name="filtro" onchange="this.form.submit()">
+          <option value="" <%= filtro === '' ? 'selected' : '' %>>Todos</option>
+          <option value="con" <%= filtro === 'con' ? 'selected' : '' %>>Con existencias</option>
+          <option value="cero" <%= filtro === 'cero' ? 'selected' : '' %>>En cero</option>
+          <option value="negativos" <%= filtro === 'negativos' ? 'selected' : '' %>>En negativo (revisar)</option>
+        </select>
+      </label>
+      <label class="check" style="align-self:flex-end"><input type="checkbox" name="quitados" value="1" <%= conQuitados ? 'checked' : '' %> onchange="this.form.submit()"> Incluir quitados</label>
+      <button class="btn prim" type="submit">Ver</button>
+    </form>
+
+    <div class="tarjetas">
+      <div class="tarjeta"><span>Productos</span><strong><%= totales.productos %></strong></div>
+      <div class="tarjeta margen"><span>Con existencias</span><strong><%= totales.con %></strong></div>
+      <div class="tarjeta"><span>En cero</span><strong><%= totales.cero %></strong></div>
+      <div class="tarjeta gastos"><span>En negativo</span><strong><%= totales.negativos %></strong></div>
+    </div>
+    <% if (totales.negativos) { %>
+      <div class="aviso-caja" style="margin-top:0">
+        <b><%= totales.negativos %> producto(s) en negativo.</b> Se vendió o se sacó más de lo que el sistema
+        tenía: casi siempre falta registrar una entrada. Revisa su kardex o haz un
+        <a href="/inventario/conteo<%= sel.elegido !== 'todos' ? '?almacen=' + sel.elegido : '' %>">conteo físico</a>.
+        <a href="<%= enlace({ filtro: 'negativos' }) %>">Ver cuáles</a>
+      </div>
+    <% } %>
+
+    <div class="fila-filtro" style="margin-bottom:8px">
+      <p class="ayuda" style="margin:0"><%= productos.length %> producto(s) en la lista.</p>
+      <a class="btn linea mini" style="margin-left:auto" href="<%= enlaceExcel %>">Descargar en Excel</a>
+    </div>
+
+    <table class="tabla">
+      <thead>
+        <tr>
+          <% if (sel.elegido === 'todos') { %><th>Almacén</th><% } %>
+          <th>Producto</th><th>Unidad</th><th class="n">Existencias</th><th>Último movimiento</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% productos.forEach(p => { %>
+          <tr class="<%= !p.activo ? 'quitado' : '' %>">
+            <% if (sel.elegido === 'todos') { %><td><%= p.almacen %></td><% } %>
+            <td><a href="/inventario/producto/<%= p.id %>"><%= p.nombre %></a><% if (!p.activo) { %> <small class="etiqueta">quitado</small><% } %></td>
+            <td><%= p.unidad %></td>
+            <td class="n <%= !p.controla_stock ? '' : p.existencias < 0 ? 'falta' : p.existencias === 0 ? 'suave' : '' %>">
+              <b><%= p.controla_stock ? fmtCant(p.existencias) : 'sin control' %></b>
+            </td>
+            <td class="ayuda" style="margin:0"><%= p.ultimo_en ? fechaHora(p.ultimo_en) : '—' %></td>
+          </tr>
+        <% }) %>
+        <% if (productos.length === 0) { %>
+          <tr><td colspan="5" class="vacio">No hay productos con ese filtro.</td></tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

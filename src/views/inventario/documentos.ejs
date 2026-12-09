@@ -1,0 +1,57 @@
+<%- include('../partials/inv_cabecera', { titulo: 'Documentos de inventario', activo }) %>
+<main>
+  <div class="panel">
+    <div style="margin-bottom:12px">
+      <h2 style="margin-bottom:2px">Entradas, salidas y conteos</h2>
+      <p class="ayuda" style="margin:0"><b><%= rangoTexto %></b> · <%= sel.nombre %>. Cada uno queda numerado, con quién lo hizo.</p>
+    </div>
+    <form method="get" action="/inventario/documentos" class="filtro-fechas">
+      <label class="campo">Desde <input type="date" name="desde" value="<%= desde %>" max="<%= hoy %>"></label>
+      <label class="campo">Hasta <input type="date" name="hasta" value="<%= hasta %>" max="<%= hoy %>"></label>
+      <% if (sedes.length > 1) { %>
+        <label class="campo">Almacén
+          <select name="almacen">
+            <option value="todos" <%= sel.elegido === 'todos' ? 'selected' : '' %>>Todos</option>
+            <% sedes.forEach(s => { %>
+              <option value="<%= s.id %>" <%= sel.elegido === String(s.id) ? 'selected' : '' %>><%= s.nombre %></option>
+            <% }) %>
+          </select>
+        </label>
+      <% } %>
+      <label class="campo">Tipo
+        <select name="tipo">
+          <option value="" <%= tipo === '' ? 'selected' : '' %>>Todos</option>
+          <option value="entrada" <%= tipo === 'entrada' ? 'selected' : '' %>>Entradas</option>
+          <option value="salida" <%= tipo === 'salida' ? 'selected' : '' %>>Salidas</option>
+          <option value="conteo" <%= tipo === 'conteo' ? 'selected' : '' %>>Conteos</option>
+        </select>
+      </label>
+      <button class="btn prim" type="submit">Ver</button>
+    </form>
+    <div class="atajos-fechas">
+      <% atajos.forEach(a => { %>
+        <a class="atajo<%= a.desde === desde && a.hasta === hasta ? ' activo' : '' %>" href="<%= enlace({ desde: a.desde, hasta: a.hasta }) %>"><%= a.nombre %></a>
+      <% }) %>
+    </div>
+
+    <table data-paginar class="tabla">
+      <thead><tr><th>Cuándo</th><th>Documento</th><th>Almacén</th><th>Motivo</th><th class="n">Productos</th><th class="n">Unidades</th><th>Quién</th></tr></thead>
+      <tbody>
+        <% docs.forEach(d => { %>
+          <tr class="<%= d.anulado ? 'anulada' : '' %>">
+            <td class="ayuda" style="margin:0;white-space:nowrap"><%= fechaHora(d.creado_en) %></td>
+            <td><a href="/inventario/documentos/<%= d.id %>"><%= nombres[d.tipo] %> N° <%= d.numero %></a><%= d.anulado ? ' (anulado)' : '' %></td>
+            <td><%= d.almacen %></td>
+            <td><%= d.motivo %><% if (d.factura_numero) { %> · <b><%= textoFactura(d.factura_numero, d.factura_fecha) %></b><% } %><% if (d.nota) { %> <small class="ayuda" style="margin:0">· <%= d.nota %></small><% } %></td>
+            <td class="n"><%= d.lineas %></td>
+            <td class="n"><%= fmtCant(d.unidades) %></td>
+            <td><%= d.quien || '—' %></td>
+          </tr>
+        <% }) %>
+        <% if (docs.length === 0) { %><tr><td colspan="7" class="vacio">No hay documentos en estas fechas.</td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

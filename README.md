@@ -94,12 +94,82 @@ precio normal, a cuánto se vendió, el costo y la pérdida, con totales del mes
 Si alguien intenta crear un producto con «defecto», «dañado», «rayado», «saldo»… en el nombre,
 el catálogo le recuerda que no hace falta y le explica cómo hacerlo desde la caja.
 
+## Inventario (usuario sin dinero)
+
+El rol **inventario** maneja la mercancía y no ve nada de plata: ni precios, ni costos, ni
+ventas en pesos, ni caja. Si intenta abrir una pantalla de caja, facturas o reportes, el sistema
+le responde 403. El usuario `inventario` se crea solo en el primer despliegue (la clave sale una
+vez en el registro del despliegue). El administrador puede crear más en «Almacenes y usuarios»,
+con acceso a **todos los almacenes** o **solo a uno**. La jefa y el administrador también entran,
+desde la pestaña «Inventario».
+
+- **Existencias**: lo que hay hoy en cada almacén o en todos, con búsqueda, filtros (en cero,
+  en negativo) y el último movimiento de cada producto. Descargable en Excel.
+- **Movimientos**: entre dos fechas cualquiera, por almacén y producto. En **resumen por
+  producto**: cuánto había al empezar, entradas, traslados recibidos, vendido, traslados
+  enviados, salidas, ajustes y cuánto quedó; cada fila cuadra sola. O **movimiento por
+  movimiento**, con quién lo hizo. En Excel, las dos hojas.
+- **Kardex de un producto**: cada movimiento con su referencia (factura, traslado, entrada,
+  salida o conteo), quién lo hizo y el saldo después de cada uno. Sirve para cualquier rango
+  de fechas y dice cuánto había en una fecha pasada.
+- **Entrada**: mercancía que llega y no es traslado (compra a proveedor, devolución de cliente,
+  sobrante…), con motivo y nota, varias líneas a la vez.
+- **Salida**: mercancía que sale y no es venta ni traslado (dañado, consumo interno, pérdida o
+  robo, devolución a proveedor, muestra, vencido…). No deja sacar más de lo que dice el sistema;
+  si el sistema está mal, primero se hace un conteo.
+- **Conteo físico**: se escribe lo contado (una estantería hoy, otra mañana); la diferencia se
+  ve mientras se escribe y, al guardar, el sistema queda con lo contado y la diferencia en el
+  kardex.
+- **Traslados**: la misma hoja de traslado de siempre, sin precios.
+- **Documentos**: cada entrada, salida y conteo queda numerado por almacén, imprimible con
+  firmas, y se puede **anular** (el inventario vuelve exactamente a como estaba, con su propio
+  movimiento).
+
+Para que el kardex sea completo, ahora **todo** cambio de existencias deja su movimiento: las
+ventas, las facturas anuladas y también las **corregidas** (antes la corrección movía el
+inventario sin dejar huella), las cargas de Excel, las existencias iniciales al crear un
+producto, los traslados, las entradas, las salidas y los conteos. Lo anterior a esta versión se
+reconstruye desde las existencias de hoy hacia atrás.
+
+## Un producto, una sola vez en cada almacén
+
+Cada almacén tiene **su propio catálogo**: el mismo producto en dos sedes son dos registros, uno
+por sede, cada uno con su precio, su costo y sus existencias. Eso es lo correcto y no es un
+repetido. Lo que no puede pasar es que **dentro de una misma sede** el producto aparezca dos veces.
+
+Un producto se reconoce por su nombre **sin mayúsculas, sin tildes y sin espacios de sobra**:
+«Tubo 1/2», «TUBO 1/2» y «tubo  1/2 » son el mismo. Así lo reconocen todos los caminos que crean
+productos:
+
+- **Catálogo y bodega**: si escriben un nombre que ya existe (escrito como sea), se actualiza ese
+  y se avisa «Ya existía…»; no se crea otro. Tampoco se puede renombrar un producto con el nombre
+  de otro, ni devolver un quitado si ya hay uno activo con ese nombre.
+- **Excel**: la revisión y el guardado usan la misma regla (antes la revisión decía «se
+  actualiza» y al guardar se creaba otro cuando el nombre venía en mayúsculas).
+- **Traslados**: si la sede que recibe ya tiene el producto escrito distinto, se le suma a ese
+  (antes se creaba otro en la sede que recibe).
+
+Por dentro, cada producto tiene una columna `nombre_clave` con esa forma normalizada, y la base
+de datos tiene un **candado** (índice único por almacén sobre los productos activos). El candado
+se pone solo en cuanto no quedan repetidos: en el primer despliegue si ya no hay, o al terminar de
+juntarlos en «Productos repetidos».
+
+Todos los buscadores y listas de la sede —Facturar, Cotizar, Productos, Bodega, Rápidos y
+Traslados— muestran solo productos de su almacén, y el servidor rechaza tocar un producto de
+otra sede aunque alguien lo intente a mano.
+
 ## Productos repetidos
 
-Para limpiar los productos que ya se habían creado aparte (los «TUBO 1/2 DEFECTO»), en
-**Reparar → Productos repetidos** (admin y jefa) se escoge el almacén y el sistema sugiere
-grupos: productos **sin costo** cuyo nombre contiene el de un producto **con costo** del mismo
-almacén. También se pueden juntar a mano, escogiendo cuál se queda y cuáles son repetidos.
+En **Reparar → Productos repetidos** (admin y jefa) hay un resumen de **todas las sedes** con
+cuántos repetidos tiene cada una, y por almacén dos tipos de grupos:
+
+- **El mismo nombre escrito distinto** («Tubo 1/2» y «TUBO 1/2»). Al juntarlos, las ventas pasan
+  al que se queda y **las existencias se suman**; en la revisión se puede escribir el número
+  contado si es otro. Se propone quedarse con el que tiene costo, más ventas y más existencias.
+- **Los creados para vender con defecto** («TUBO 1/2 DEFECTO»): productos **sin costo** cuyo
+  nombre contiene el de uno **con costo** del mismo almacén.
+
+También se pueden juntar a mano, escogiendo cuál se queda y cuáles son repetidos.
 
 Antes de aplicar se muestra exactamente lo que va a pasar (se hace y se deshace, como en
 Reparar). Al confirmar, por cada repetido:
@@ -537,6 +607,9 @@ src/
   lib/rapidos.js                   botones de facturación rápida de cada sede
   lib/unificar.js                  juntar productos repetidos en el producto de verdad
   lib/historial.js                 ventas por producto entre dos fechas cualquiera
+  lib/productos.js                 reconocer un producto por su nombre dentro de su almacén
+  lib/kardex.js                    existencias, kardex, entradas, salidas y conteos (sin dinero)
+  routes/inventario.js             pantallas del rol inventario
   lib/cajas.js                     cajas de todos los almacenes (lo que entregan)
   lib/traslados.js                 mercancía que pasa de un almacén a otro
   lib/movimiento.js                material vendido, trasladado y recibido en el día
