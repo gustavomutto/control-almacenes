@@ -9,6 +9,7 @@
       Archivo <b><%= previo.nombreArchivo %></b> ·
       <b><%= previo.nuevos %></b> producto(s) nuevo(s) ·
       <b><%= previo.actualizados %></b> que ya existían y se actualizarían ·
+        <% if (previo.omitidos) { %><b><%= previo.omitidos %></b> que no están en el catálogo general y se omiten ·<% } %>
       existencias: <b><%= previo.modoExistencias === 'sumar' ? 'se suman a las actuales' : 'se reemplazan por las del archivo' %></b>.
     </p>
 
@@ -33,7 +34,9 @@
             <td class="n"><%= fmt(f.precio_venta) %></td>
             <td class="n"><%= fmtCant(f.existencias) %></td>
             <td>
-              <% if (f.accion === 'crear') { %>
+              <% if (f.accion === 'omitir') { %>
+                <span class="chip">no está en el catálogo: se omite</span>
+              <% } else if (f.accion === 'crear') { %>
                 <span class="chip almacen">nuevo</span>
               <% } else { %>
                 actualiza (antes: <%= fmt(f.actual.precio_venta) %>, <%= fmtCant(f.actual.existencias) %> und.)

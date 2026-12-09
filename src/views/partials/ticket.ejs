@@ -19,6 +19,7 @@
     <span></span>
   </div>
   <div class="tk-cli"><span>CLIENTE</span><span class="r"><%= doc.cliente || 'Consumidor final' %></span></div>
+  <% if (doc.cliente_documento) { %><div class="tk-cli"><span>C.C./NIT</span><span class="r"><%= doc.cliente_documento %></span></div><% } %>
   <% if (doc.m2) { %>
     <div class="tk-f2"><span>ÁREA</span><span><%= fmtCant(doc.m2) %> m²</span></div>
   <% } %>
@@ -30,7 +31,7 @@
     <tbody>
       <% items.forEach(i => { %>
         <tr>
-          <td><%= i.descripcion %><% if (i.detalle) { %> <%= i.detalle %><% } %><% if (i.defecto) { %> (con defecto: <%= i.defecto %>)<% } %></td>
+          <td><%= i.descripcion %><% if (i.detalle) { %> <%= i.detalle %><% } %><% if (i.color) { %> · <%= i.color %><% } %><% if (i.defecto) { %> (con defecto: <%= i.defecto %>)<% } %><% if (Number(i.pendiente) > 0) { %> [POR ENTREGAR: <%= fmtCant(i.pendiente) %>]<% } %></td>
           <td class="c"><%= fmtCant(i.cantidad) %></td>
           <td class="r"><%= fmt(i.precio_unit) %></td>
           <td class="r"><%= fmt(i.total) %></td>

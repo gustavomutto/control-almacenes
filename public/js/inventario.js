@@ -63,55 +63,6 @@
       sug.hidden = false;
     }
 
-    // Entradas grandes: pegar una lista copiada de Excel (producto y cantidad en dos columnas)
-    // o escrita a mano, una línea por producto: «10 tubo pvc», «tubo pvc 10», «10*tubo pvc».
-    function leerLinea(linea) {
-      const partes = linea.split(/\t|;/).map((x) => x.trim()).filter(Boolean);
-      const esNum = (x) => /^\d{1,3}(?:\.\d{3})+(?:,\d+)?$|^\d+(?:[.,]\d+)?$/.test(x);
-      const num = (x) => Number(String(x).replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
-      if (partes.length >= 2) {
-        const iNum = partes.findIndex(esNum);
-        if (iNum >= 0) return { cantidad: num(partes[iNum]), nombre: partes.filter((_, i) => i !== iNum).join(' ') };
-      }
-      let m = linea.match(/^\s*(\d+(?:[.,]\d+)?)\s*[*x×]?\s+(.+)$/i) || linea.match(/^\s*(\d+(?:[.,]\d+)?)\s*\*\s*(.+)$/);
-      if (m) return { cantidad: num(m[1]), nombre: m[2] };
-      m = linea.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*$/);
-      if (m) return { cantidad: num(m[2]), nombre: m[1] };
-      return { cantidad: 1, nombre: linea.trim() };
-    }
-    function buscarPorNombre(nombre) {
-      const n = plano(nombre).replace(/\s+/g, ' ').trim();
-      const exacto = I.productos.filter((p) => plano(p.nombre).replace(/\s+/g, ' ').trim() === n);
-      if (exacto.length === 1) return exacto[0];
-      const partes = n.split(' ').filter(Boolean);
-      const parecidos = I.productos.filter((p) => partes.every((t) => plano(p.nombre).includes(t)));
-      return parecidos.length === 1 ? parecidos[0] : null;
-    }
-    const pegar = $('#invPegar');
-    if (pegar) {
-      pegar.addEventListener('click', () => {
-        const texto = $('#invLista').value;
-        const faltan = [];
-        let puestos = 0;
-        texto.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach((l) => {
-          // El encabezado que viene al copiar de Excel («Producto  Cantidad») se salta.
-          if (!/\d/.test(l) && /(producto|nombre|descripci[oó]n|cantidad)/i.test(l)) return;
-          const { cantidad, nombre } = leerLinea(l);
-          const p = buscarPorNombre(nombre);
-          if (!p || !(cantidad > 0)) return faltan.push(l);
-          const ya = lineas.find((x) => x.id === p.id);
-          if (ya) ya.cantidad += cantidad;
-          else lineas.push({ id: p.id, nombre: p.nombre, unidad: p.unidad, hay: p.existencias, cantidad });
-          puestos++;
-        });
-        pintar();
-        $('#invLista').value = faltan.join('\n');
-        $('#invPegarAviso').textContent =
-          `${puestos} producto(s) agregados.` +
-          (faltan.length ? ` ${faltan.length} línea(s) no se reconocieron y quedaron en el cuadro: corrige el nombre o agrégalas con el buscador.` : '');
-      });
-    }
-
     function agregar(p, cant) {
       const ya = lineas.find((l) => l.id === p.id);
       if (ya) ya.cantidad += cant;

@@ -145,6 +145,9 @@ async function unificarProductos(
     existenciasFinal = null,
     usuarioId,
     aplicar,
+    // Si llega un cliente que ya está dentro de una transacción (el catálogo general activa
+    // todo de una vez), se trabaja en ella: aquí no se abre ni se cierra nada.
+    cliente = null,
   }
 ) {
   if (sumarExistencias) descontarInventario = false;
@@ -152,9 +155,10 @@ async function unificarProductos(
   if (!Number(realId)) throw new Error('Escoge el producto que se queda.');
   if (ids.length === 0) throw new Error('Marca al menos un producto repetido para juntar.');
 
-  const client = await pool.connect();
+  const propio = !cliente;
+  const client = cliente || (await pool.connect());
   try {
-    await client.query('BEGIN');
+    if (propio) await client.query('BEGIN');
 
     const { rows: reales } = await client.query(
       'SELECT * FROM productos WHERE id = $1 AND almacen_id = $2 FOR UPDATE',
@@ -303,10 +307,12 @@ async function unificarProductos(
     const despues = await resumenFacturas(client, facturas);
     const { rows: fin } = await client.query('SELECT existencias::float8 AS e FROM productos WHERE id = $1', [real.id]);
 
-    if (aplicar) await client.query('COMMIT');
-    else await client.query('ROLLBACK');
-    // Si ya no quedan repetidos, se pone el candado para que no vuelvan a aparecer.
-    if (aplicar) await asegurarCandado(pool);
+    if (propio) {
+      if (aplicar) await client.query('COMMIT');
+      else await client.query('ROLLBACK');
+      // Si ya no quedan repetidos, se pone el candado para que no vuelvan a aparecer.
+      if (aplicar) await asegurarCandado(pool);
+    }
 
     return {
       aplicado: Boolean(aplicar),
@@ -328,10 +334,10 @@ async function unificarProductos(
       opciones: { recalcularCosto, marcarDefecto, descontarInventario, sumarExistencias },
     };
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (propio) await client.query('ROLLBACK');
     throw err;
   } finally {
-    client.release();
+    if (propio) client.release();
   }
 }
 

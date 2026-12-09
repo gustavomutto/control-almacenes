@@ -26,7 +26,7 @@
       <thead><tr><th>Forma de pago</th><th class="n">Valor</th></tr></thead>
       <tbody>
         <% resumen.metodos.forEach(m => { %>
-          <tr><td><%= m.metodo %></td><td class="n"><%= fmt(m.valor) %></td></tr>
+          <tr><td><%= m.metodo %><% if (m.credito) { %> <small class="ayuda" style="margin:0">(fiado: no entra a la caja)</small><% } %></td><td class="n"><%= fmt(m.valor) %></td></tr>
         <% }) %>
         <% if (resumen.metodos.length === 0) { %><tr><td colspan="2" class="vacio">Sin ventas este día.</td></tr><% } %>
       </tbody>
@@ -34,6 +34,20 @@
         <tfoot><tr><td>Total</td><td class="n"><%= fmt(resumen.total) %></td></tr></tfoot>
       <% } %>
     </table>
+
+    <% if (resumen.abonos.length) { %>
+      <h3 style="margin-top:18px">Abonos de clientes</h3>
+      <p class="ayuda" style="margin-top:0">Pagos de deudas a crédito recibidos este día. El efectivo de los abonos ya está sumado en «Efectivo a entregar».</p>
+      <table class="tabla">
+        <thead><tr><th>Recibo</th><th>Cliente</th><th>Forma de pago</th><th class="n">Valor</th></tr></thead>
+        <tbody>
+          <% resumen.abonos.forEach(a => { %>
+            <tr><td><a href="/almacen/abonos/<%= a.id %>">Abono N° <%= a.numero %></a></td><td><%= a.cliente %></td><td><%= a.metodo %></td><td class="n"><%= fmt(a.valor) %></td></tr>
+          <% }) %>
+        </tbody>
+        <tfoot><tr><td colspan="3">Total abonos</td><td class="n"><%= fmt(resumen.totalAbonos) %></td></tr></tfoot>
+      </table>
+    <% } %>
   </div>
 
   <div class="panel" id="panelArqueo">

@@ -1,0 +1,42 @@
+<%- include('../partials/head', { titulo: 'Entrega N° ' + entrega.numero + ' — ' + almacen.nombre }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (nueva) { %><div class="mensaje ok no-print">Entrega N° <%= entrega.numero %> registrada<%= quedan.length ? '. Todavía queda material por entregar de esta factura.' : ': la factura quedó entregada completa.' %></div><% } %>
+  <div class="panel documento-inv">
+    <div class="fila-filtro">
+      <div>
+        <div class="ayuda" style="margin:0"><%= almacen.encabezado || almacen.nombre %><%= almacen.nit ? ' · NIT ' + almacen.nit : '' %><%= almacen.telefono ? ' · Tel ' + almacen.telefono : '' %></div>
+        <h2 style="margin:4px 0 2px">Entrega de material N° <%= entrega.numero %><%= entrega.anulada ? ' — ANULADA' : '' %></h2>
+        <p class="ayuda" style="margin:0">
+          Factura N° <b><%= entrega.factura_numero %></b> del <%= fechaCorta(entrega.factura_fecha) %> · Cliente: <b><%= entrega.cliente || 'Consumidor final' %></b><br>
+          Entregado el <%= fecha %>, <%= hora %> · Recibió: <b><%= entrega.recibe || '—' %></b> · Entregó: <%= entrega.quien || '—' %>
+          <% if (entrega.nota) { %><br><%= entrega.nota %><% } %>
+          <% if (entrega.anulada) { %><br>Anulada por <%= entrega.anulada_quien || '—' %> el <%= fechaHora(entrega.anulada_en) %>.<% } %>
+        </p>
+      </div>
+      <div class="no-print" style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn linea" href="/almacen/entregas">← Entregas</a>
+        <button class="btn linea" type="button" onclick="window.print()">Imprimir</button>
+      </div>
+    </div>
+    <table class="tabla" style="margin-top:14px">
+      <thead><tr><th>Producto</th><th>Unidad</th><th class="n">Cantidad entregada</th></tr></thead>
+      <tbody>
+        <% lineas.forEach(l => { %>
+          <tr><td><%= l.descripcion %></td><td><%= l.unidad %></td><td class="n"><b><%= fmtCant(l.cantidad) %></b></td></tr>
+        <% }) %>
+      </tbody>
+    </table>
+    <% if (quedan.length) { %>
+      <p style="margin-top:12px"><b>Queda por entregar de esta factura:</b>
+        <%= quedan.map(q => fmtCant(q.pendiente) + ' ' + q.descripcion).join(', ') %>.</p>
+    <% } else { %>
+      <p style="margin-top:12px"><b>Con esta entrega la factura queda entregada completa.</b></p>
+    <% } %>
+    <div class="firmas-inv">
+      <div>Entregó</div><div>Recibí conforme</div>
+    </div>
+  </div>
+</main>
+</body>
+</html>

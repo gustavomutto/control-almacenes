@@ -11,6 +11,7 @@ const authRoutes = require('./routes/auth');
 const almacenRoutes = require('./routes/almacen');
 const jefaRoutes = require('./routes/jefa');
 const inventarioRoutes = require('./routes/inventario');
+const catalogoRoutes = require('./routes/catalogo');
 const recuperarRoutes = require('./routes/recuperar');
 const { requireLogin } = require('./middleware/auth');
 
@@ -33,7 +34,7 @@ const SELLO =
   process.env.RAILWAY_GIT_COMMIT_SHA ||
   crypto.randomBytes(6).toString('hex');
 app.locals.v = SELLO.slice(0, 12);
-// En una copia de prueba se ve una franja roja en todas las pantallas, para no confundirla con la real.
+// En la copia de prueba se ve una franja roja en todas las pantallas, para no confundirla con la real.
 app.locals.modoPrueba = Boolean(process.env.MODO_PRUEBA);
 
 app.use(
@@ -72,6 +73,12 @@ app.locals.fechaISO = (d) => {
   if (typeof d === 'string') return d.slice(0, 10);
   const dos = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+};
+
+// Lo mismo, como la escribe la gente: dd/mm/aaaa.
+app.locals.fechaCorta = (d) => {
+  const f = app.locals.fechaISO(d);
+  return f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : '';
 };
 
 // Fecha y hora de un momento (timestamp) contadas en la hora del negocio, no la del servidor.
@@ -113,6 +120,7 @@ app.locals.olvidarPendientesClave = () => (pendientesClave.hasta = 0);
 app.use('/', authRoutes);
 app.use('/recuperar', recuperarRoutes);
 app.use('/almacen', requireLogin(['almacen']), almacenRoutes);
+app.use('/jefa/catalogo', requireLogin(['jefa', 'admin']), catalogoRoutes);
 app.use('/jefa', requireLogin(['jefa', 'admin']), jefaRoutes);
 // Inventario: existencias, kardex, entradas, salidas, conteos y traslados. Sin dinero.
 app.use('/inventario', requireLogin(['inventario', 'jefa', 'admin']), inventarioRoutes);

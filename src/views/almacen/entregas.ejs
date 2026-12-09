@@ -1,0 +1,68 @@
+<%- include('../partials/head', { titulo: 'Entregas — ' + almacen.nombre }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <%- include('../partials/entregas_tabs', { actual: ver }) %>
+
+  <% if (ver === 'pendientes') { %>
+  <div class="panel">
+    <div class="fila-filtro">
+      <div>
+        <h2 style="margin-bottom:2px">Facturas con material por entregar</h2>
+        <p class="ayuda" style="margin:0">Facturas que se cobraron y el cliente todavía no se ha llevado todo. Ese material sigue
+          en el almacén pero ya está vendido: no cuenta como disponible.</p>
+      </div>
+      <form method="get" action="/almacen/entregas" style="margin-left:auto;display:flex;gap:6px">
+        <input class="in" type="search" name="q" value="<%= q %>" placeholder="N° de factura o cliente">
+        <button class="btn prim" type="submit">Buscar</button>
+      </form>
+    </div>
+    <div class="tabla-scroll-x">
+    <table data-paginar class="tabla">
+      <thead><tr><th>Factura</th><th>Fecha</th><th>Cliente</th><th>Falta por entregar</th><th class="n">Unidades</th><th></th></tr></thead>
+      <tbody>
+        <% pendientes.forEach(f => { %>
+          <tr>
+            <td style="white-space:nowrap"><b>N° <%= f.numero %></b><% if (f.entregas) { %> <small class="etiqueta parcial">entrega parcial</small><% } %></td>
+            <td style="white-space:nowrap"><%= fechaCorta(f.fecha) %></td>
+            <td><%= f.cliente || 'Consumidor final' %></td>
+            <td><small><%= f.resumen %></small></td>
+            <td class="n"><%= fmtCant(f.pendiente) %></td>
+            <td class="n"><a class="btn prim mini" href="/almacen/entregas/factura/<%= f.id %>">Entregar</a></td>
+          </tr>
+        <% }) %>
+        <% if (pendientes.length === 0) { %><tr><td colspan="6" class="vacio"><%= q ? 'Ninguna factura pendiente con esa búsqueda.' : 'No hay material por entregar. ¡Todo al día!' %></td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+    <p class="ayuda" style="margin-top:12px">Para dejar material por entregar, al facturar marca «Queda material por entregar» y escribe lo que el cliente se lleva hoy.</p>
+  </div>
+  <% } else { %>
+  <div class="panel">
+    <h2 style="margin-bottom:2px">Entregas hechas</h2>
+    <p class="ayuda">Si una entrega quedó mal, pídele a la administración que la anule: ese material vuelve a quedar por entregar.</p>
+    <div class="tabla-scroll-x">
+    <table data-paginar class="tabla">
+      <thead><tr><th>Entrega</th><th>Cuándo</th><th>Factura</th><th>Cliente</th><th>Qué se entregó</th><th>Recibió</th><th>Quién</th></tr></thead>
+      <tbody>
+        <% hechas.forEach(e => { %>
+          <tr class="<%= e.anulada ? 'anulada' : '' %>">
+            <td style="white-space:nowrap"><a href="/almacen/entregas/<%= e.id %>">N° <%= e.numero %></a><%= e.anulada ? ' (anulada)' : '' %></td>
+            <td class="ayuda" style="margin:0;white-space:nowrap"><%= fechaHora(e.creado_en) %></td>
+            <td style="white-space:nowrap">N° <%= e.factura_numero %></td>
+            <td><%= e.cliente || '—' %></td>
+            <td><small><%= e.resumen %></small></td>
+            <td><%= e.recibe || '—' %></td>
+            <td><%= e.quien || '—' %></td>
+          </tr>
+        <% }) %>
+        <% if (hechas.length === 0) { %><tr><td colspan="7" class="vacio">Todavía no hay entregas.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+  <% } %>
+</main>
+</body>
+</html>

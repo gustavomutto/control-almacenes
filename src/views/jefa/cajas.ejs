@@ -50,7 +50,8 @@
 
     <p class="ayuda" style="margin:0">
       <b>Efectivo a entregar</b> es el efectivo cobrado menos los gastos que se pagaron de esa caja;
-      la transferencia no se entrega porque ya está en el banco.
+      la transferencia no se entrega porque ya está en el banco. Lo vendido <b>a crédito</b> no entra a la caja;
+      los <b>abonos</b> de clientes sí, y ya están sumados en efectivo o transferencia.
       <a href="/jefa/cajas/excel?desde=<%= desde %>&hasta=<%= hasta %><%= resumen.region ? '&region=' + resumen.region : '' %>">Descargar en Excel</a>
     </p>
   </div>
@@ -65,6 +66,7 @@
           <th class="n">Transferencia</th>
           <th class="n">Efectivo</th>
           <% if (resumen.conOtros) { %><th class="n">Otros pagos</th><% } %>
+          <% if (resumen.conCredito) { %><th class="n">A crédito</th><th class="n" title="Ya incluidos en efectivo y transferencia">Abonos</th><% } %>
           <th class="n">Gastos</th>
           <th class="n">Efectivo a entregar</th>
           <% if (resumen.conArqueo) { %><th class="n">Contado</th><th class="n">Diferencia</th><% } %>
@@ -72,7 +74,7 @@
       </thead>
       <tbody>
         <% let conMovimiento = 0 %>
-        <% const columnas = (resumen.conOtros ? 8 : 7) + (resumen.conArqueo ? 2 : 0) %>
+        <% const columnas = (resumen.conOtros ? 8 : 7) + (resumen.conArqueo ? 2 : 0) + (resumen.conCredito ? 2 : 0) %>
         <% resumen.regiones.forEach(region => { %>
           <% if (!region.conMovimiento) { return } %>
           <% if (resumen.regiones.length > 1 || region.id) { %>
@@ -90,6 +92,7 @@
             <td class="n"><%= fmt(f.total.transferencia) %></td>
             <td class="n"><%= fmt(f.total.efectivo) %></td>
             <% if (resumen.conOtros) { %><td class="n"><%= fmt(f.total.otros) %></td><% } %>
+            <% if (resumen.conCredito) { %><td class="n"><%= fmt(f.total.credito) %></td><td class="n"><%= fmt(f.total.abonos) %></td><% } %>
             <td class="n"><%= fmt(f.total.gastos) %></td>
             <td class="n"><b><%= fmt(f.total.entregar) %></b></td>
             <% if (resumen.conArqueo) { %>
@@ -111,6 +114,7 @@
               <td class="n"><%= fmt(c.transferencia) %></td>
               <td class="n"><%= fmt(c.efectivo) %></td>
               <% if (resumen.conOtros) { %><td class="n"><%= fmt(c.otros) %></td><% } %>
+            <% if (resumen.conCredito) { %><td class="n"><%= fmt(c.credito) %></td><td class="n"><%= fmt(c.abonos) %></td><% } %>
               <td class="n"><%= fmt(c.gastos) %></td>
               <td class="n"><%= fmt(c.entregar) %></td>
               <% if (resumen.conArqueo) { %>
@@ -130,6 +134,7 @@
               <td class="n"><%= fmt(region.total.transferencia) %></td>
               <td class="n"><%= fmt(region.total.efectivo) %></td>
               <% if (resumen.conOtros) { %><td class="n"><%= fmt(region.total.otros) %></td><% } %>
+              <% if (resumen.conCredito) { %><td class="n"><%= fmt(region.total.credito) %></td><td class="n"><%= fmt(region.total.abonos) %></td><% } %>
               <td class="n"><%= fmt(region.total.gastos) %></td>
               <td class="n"><b><%= fmt(region.total.entregar) %></b></td>
               <% if (resumen.conArqueo) { %>
@@ -140,7 +145,7 @@
           <% } %>
         <% }) %>
         <% if (conMovimiento === 0) { %>
-          <tr><td colspan="<%= (resumen.conOtros ? 8 : 7) + (resumen.conArqueo ? 2 : 0) %>" class="vacio">
+          <tr><td colspan="<%= (resumen.conOtros ? 8 : 7) + (resumen.conArqueo ? 2 : 0) + (resumen.conCredito ? 2 : 0) %>" class="vacio">
             Ningún almacén movió caja en <%= desde === hasta ? 'esta fecha' : 'estas fechas' %>.
           </td></tr>
         <% } %>
@@ -154,6 +159,7 @@
             <td class="n"><%= fmt(resumen.totales.transferencia) %></td>
             <td class="n"><%= fmt(resumen.totales.efectivo) %></td>
             <% if (resumen.conOtros) { %><td class="n"><%= fmt(resumen.totales.otros) %></td><% } %>
+            <% if (resumen.conCredito) { %><td class="n"><%= fmt(resumen.totales.credito) %></td><td class="n"><%= fmt(resumen.totales.abonos) %></td><% } %>
             <td class="n"><%= fmt(resumen.totales.gastos) %></td>
             <td class="n"><%= fmt(resumen.totales.entregar) %></td>
             <% if (resumen.conArqueo) { %>
