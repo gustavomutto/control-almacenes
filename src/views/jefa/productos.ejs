@@ -12,15 +12,14 @@
     <div style="margin-bottom:12px">
       <h2 style="margin-bottom:2px">Ventas por producto</h2>
       <p class="ayuda" style="margin:0">
-        <b><%= rangoTexto %></b> · <%= alcance %><%= buscar ? ' · que digan «' + buscar + '»' : '' %><% if (categoria) { const g = categorias.find(x => String(x.id) === categoria); %> · categoría <b><%= categoria === 'sin' ? 'sin categoría' : (g ? g.nombre : '') %></b> (<a href="<%= enlace({ categoria: '' }) %>">quitar</a>)<% } %>.
-        <a href="<%= enlace({ categoria: '' }).replace('/jefa/productos', '/jefa/categorias') %>">Ver por categoría →</a>
+        <b><%= rangoTexto %></b> · <%= alcance %><%= buscar ? ' · que digan «' + buscar + '»' : '' %>.
         Escoge cualquier rango —un día, una semana, lo que necesites— y toca un producto para ver su historia completa.
       </p>
     </div>
 
     <%- include('../partials/filtro_fechas', {
       accion: '/jefa/productos', desde, hasta, hoy, regiones, almacenes, regionFiltro, almacenFiltro,
-      atajos, enlace, buscar, conBuscador: true, ocultos: Object.assign(orden !== 'unidades' ? { orden } : {}, categoria ? { categoria } : {})
+      atajos, enlace, buscar, conBuscador: true, ocultos: orden !== 'unidades' ? { orden } : {}
     }) %>
 
     <div class="tarjetas">

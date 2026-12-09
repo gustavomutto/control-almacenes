@@ -3,16 +3,13 @@
 <main>
   <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
   <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
-  <%- include('../partials/entregas_tabs', { actual: 'manual' }) %>
 
   <div class="panel">
     <h2 style="margin-bottom:2px">Salida de mercancía · entrega de factura</h2>
     <p class="ayuda">
-      Para la mercancía de una factura de papel, o de una hecha antes de que el inventario se contara en el
-      sistema, que se entrega hoy. Escribe el número y la fecha de esa factura (son obligatorios), agrega los
-      productos que salen y guarda: se descuentan del inventario y quedan en el kardex con la factura de referencia.
-      <b>Si la factura se hizo en el sistema marcando «Queda material por entregar», entrégala desde
-      «Facturas por entregar».</b>
+      Para la mercancía de una factura que se cobró antes y se entrega hoy. Escribe el número y la fecha
+      de esa factura (son obligatorios), agrega los productos que salen y guarda. Se descuentan del inventario
+      y quedan en el kardex con la factura de referencia.
     </p>
 
     <div class="rejilla tres">

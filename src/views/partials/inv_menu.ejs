@@ -2,12 +2,11 @@
 <% const conIco = typeof conIconos !== 'undefined' && conIconos;
    [['/inventario', 'inv-existencias', 'existencias', 'Existencias'],
     ['/inventario/movimientos', 'inv-movimientos', 'movimiento', 'Movimientos'],
+    ['/inventario/ventas', 'inv-ventas', 'reporte', 'Ventas (cantidades)'],
     ['/inventario/entrada', 'inv-entrada', 'entrada', 'Entrada'],
     ['/inventario/salida', 'inv-salida', 'salida', 'Salida'],
     ['/inventario/conteo', 'inv-conteo', 'conteo', 'Conteo'],
     ['/inventario/traslados', 'inv-traslados', 'traslados', 'Traslados'],
-    ['/inventario/documentos', 'inv-documentos', 'documentos', 'Documentos'],
-    ['/inventario/entregas', 'inv-entregas', 'entregas', 'Por entregar'],
-    ['/inventario/minimos', 'inv-minimos', 'minimos', 'Mínimos']].forEach(([href, clave, ico, texto]) => { %>
+    ['/inventario/documentos', 'inv-documentos', 'documentos', 'Documentos']].forEach(([href, clave, ico, texto]) => { %>
 <a href="<%= href %>" class="<%= activo === clave ? 'activo' : '' %>"<% if (conIco) { %> title="<%= texto %>"<% } %>><% if (conIco) { %><%- icono(ico) %><span class="t"><%= texto %></span><% } else { %><%= texto %><% } %></a>
 <% }) %>
