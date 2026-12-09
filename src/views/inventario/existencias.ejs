@@ -25,23 +25,12 @@
       <label class="campo">Producto
         <input type="search" name="buscar" value="<%= buscar %>" placeholder="Ej: tubo, teja" autocomplete="off">
       </label>
-      <% if (categorias.length) { %>
-      <label class="campo">Categoría
-        <select name="categoria" onchange="this.form.submit()">
-          <option value="" <%= categoria === '' ? 'selected' : '' %>>Todas</option>
-          <% categorias.forEach(g => { %><option value="<%= g.id %>" <%= String(g.id) === categoria ? 'selected' : '' %>><%= g.nombre %></option><% }) %>
-          <option value="sin" <%= categoria === 'sin' ? 'selected' : '' %>>Sin categoría</option>
-        </select>
-      </label>
-      <% } %>
       <label class="campo">Mostrar
         <select name="filtro" onchange="this.form.submit()">
           <option value="" <%= filtro === '' ? 'selected' : '' %>>Todos</option>
           <option value="con" <%= filtro === 'con' ? 'selected' : '' %>>Con existencias</option>
           <option value="cero" <%= filtro === 'cero' ? 'selected' : '' %>>En cero</option>
           <option value="negativos" <%= filtro === 'negativos' ? 'selected' : '' %>>En negativo (revisar)</option>
-          <option value="bajo" <%= filtro === 'bajo' ? 'selected' : '' %>>En o bajo el mínimo</option>
-          <option value="entregar" <%= filtro === 'entregar' ? 'selected' : '' %>>Con material por entregar</option>
         </select>
       </label>
       <label class="check" style="align-self:flex-end"><input type="checkbox" name="quitados" value="1" <%= conQuitados ? 'checked' : '' %> onchange="this.form.submit()"> Incluir quitados</label>
@@ -53,13 +42,7 @@
       <div class="tarjeta margen"><span>Con existencias</span><strong><%= totales.con %></strong></div>
       <div class="tarjeta"><span>En cero</span><strong><%= totales.cero %></strong></div>
       <div class="tarjeta gastos"><span>En negativo</span><strong><%= totales.negativos %></strong></div>
-      <a class="tarjeta" href="<%= enlace({ filtro: 'bajo' }) %>" style="text-decoration:none;color:inherit"><span>Bajo el mínimo</span><strong><%= totales.bajo %></strong></a>
-      <a class="tarjeta" href="<%= enlace({ filtro: 'entregar' }) %>" style="text-decoration:none;color:inherit"><span>Con material por entregar</span><strong><%= totales.entregar %></strong></a>
     </div>
-    <% if (totales.bajo && filtro !== 'bajo') { %>
-      <div class="alerta-minimo">⚠ <%= totales.bajo %> producto(s) en o por debajo de su stock mínimo.
-        <a href="<%= enlace({ filtro: 'bajo' }) %>">Ver cuáles</a></div>
-    <% } %>
     <% if (totales.negativos) { %>
       <div class="aviso-caja" style="margin-top:0">
         <b><%= totales.negativos %> producto(s) en negativo.</b> Se vendió o se sacó más de lo que el sistema
@@ -78,32 +61,23 @@
       <thead>
         <tr>
           <% if (sel.elegido === 'todos') { %><th>Almacén</th><% } %>
-          <th>Producto</th><% if (categorias.length) { %><th>Categoría</th><% } %><th>Unidad</th>
-          <th class="n" title="Lo que se puede vender">Disponible</th>
-          <th class="n" title="Vendido, todavía en el almacén">Por entregar</th>
-          <th class="n" title="Disponible + por entregar: lo que hay que encontrar al contar">Físico</th>
-          <th class="n">Mínimo</th><th>Último movimiento</th>
+          <th>Producto</th><th>Unidad</th><th class="n">Existencias</th><th>Último movimiento</th>
         </tr>
       </thead>
       <tbody>
         <% productos.forEach(p => { %>
-          <% const bajo = p.controla_stock && p.minimo > 0 && p.existencias <= p.minimo %>
-          <tr class="<%= !p.activo ? 'quitado' : '' %><%= bajo ? ' bajo-minimo' : '' %>">
+          <tr class="<%= !p.activo ? 'quitado' : '' %>">
             <% if (sel.elegido === 'todos') { %><td><%= p.almacen %></td><% } %>
             <td><a href="/inventario/producto/<%= p.id %>"><%= p.nombre %></a><% if (!p.activo) { %> <small class="etiqueta">quitado</small><% } %></td>
-            <% if (categorias.length) { %><td class="ayuda" style="margin:0"><%= p.categoria || '—' %></td><% } %>
             <td><%= p.unidad %></td>
             <td class="n <%= !p.controla_stock ? '' : p.existencias < 0 ? 'falta' : p.existencias === 0 ? 'suave' : '' %>">
               <b><%= p.controla_stock ? fmtCant(p.existencias) : 'sin control' %></b>
             </td>
-            <td class="n"><%= p.por_entregar ? fmtCant(p.por_entregar) : '' %></td>
-            <td class="n"><%= p.controla_stock && p.por_entregar ? fmtCant(p.existencias + p.por_entregar) : '' %></td>
-            <td class="n <%= bajo ? 'falta' : '' %>"><%= p.minimo ? fmtCant(p.minimo) : '' %><%= bajo ? ' ⚠' : '' %></td>
             <td class="ayuda" style="margin:0"><%= p.ultimo_en ? fechaHora(p.ultimo_en) : '—' %></td>
           </tr>
         <% }) %>
         <% if (productos.length === 0) { %>
-          <tr><td colspan="10" class="vacio">No hay productos con ese filtro.</td></tr>
+          <tr><td colspan="5" class="vacio">No hay productos con ese filtro.</td></tr>
         <% } %>
       </tbody>
     </table>
