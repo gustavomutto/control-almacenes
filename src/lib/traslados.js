@@ -44,7 +44,7 @@ async function crearTraslado(pool, { origenId, destinoId, usuarioId, cuerpo }) {
     // Se piden los productos del almacén de origen para validar cantidades y tomar el costo.
     const ids = items.map((i) => Number(i.producto_id)).filter((n) => Number.isInteger(n) && n > 0);
     const { rows: productos } = await client.query(
-      'SELECT id, nombre, unidad, precio_venta, precio_costo, existencias, controla_stock, catalogo_id FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
+      'SELECT id, nombre, unidad, precio_venta, precio_costo, existencias, controla_stock FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
       [origen, ids]
     );
     const porId = new Map(productos.map((p) => [p.id, p]));
@@ -97,16 +97,7 @@ async function crearTraslado(pool, { origenId, destinoId, usuarioId, cuerpo }) {
       // «tubo 1/2»— se le suma la cantidad y se le completa el costo si estaba en 0. Solo si
       // no existe se crea, con el mismo nombre, unidad y costo. Antes se comparaba el nombre
       // exacto y un nombre escrito distinto creaba un producto repetido en la otra sede.
-      // Con el catálogo general, el mismo producto del catálogo en el otro almacén.
-      let yaExiste = null;
-      if (producto.catalogo_id) {
-        const { rows: mismo } = await client.query(
-          'SELECT * FROM productos WHERE almacen_id = $1 AND catalogo_id = $2 FOR UPDATE',
-          [destino, producto.catalogo_id]
-        );
-        yaExiste = mismo[0] || null;
-      }
-      if (!yaExiste) yaExiste = await buscarPorNombre(client, destino, producto.nombre, { bloquear: true });
+      const yaExiste = await buscarPorNombre(client, destino, producto.nombre, { bloquear: true });
       let destinoProducto;
       if (yaExiste) {
         ({ rows: destinoProducto } = await client.query(
@@ -122,8 +113,8 @@ async function crearTraslado(pool, { origenId, destinoId, usuarioId, cuerpo }) {
         ));
       } else {
         ({ rows: destinoProducto } = await client.query(
-          `INSERT INTO productos (almacen_id, nombre, unidad, precio_venta, precio_costo, existencias, controla_stock, catalogo_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+          `INSERT INTO productos (almacen_id, nombre, unidad, precio_venta, precio_costo, existencias, controla_stock)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
            RETURNING id`,
           [
             destino,
@@ -133,7 +124,6 @@ async function crearTraslado(pool, { origenId, destinoId, usuarioId, cuerpo }) {
             producto.precio_costo,
             cantidad,
             producto.controla_stock,
-            producto.catalogo_id || null,
           ]
         ));
       }

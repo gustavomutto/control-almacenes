@@ -12,22 +12,6 @@
       </form>
     </div>
 
-    <% if (typeof alertas !== 'undefined') { %>
-      <% if (alertas.cartera.solicitudes) { %>
-        <div class="alerta-minimo"><%= alertas.cartera.solicitudes %> solicitud(es) de crédito por autorizar.
-          <a href="/jefa/clientes?filtro=solicitudes">Revisar</a></div>
-      <% } %>
-      <% if (alertas.bajoMinimo.length) { %>
-        <div class="alerta-minimo">⚠ Productos en o bajo el stock mínimo:
-          <% alertas.bajoMinimo.forEach((b, k) => { %><%= k ? ' · ' : ' ' %><a href="/inventario?almacen=<%= b.almacen_id %>&filtro=bajo"><%= b.almacen %>: <%= b.cuantos %><%= b.agotados ? ' (' + b.agotados + ' agotados)' : '' %></a><% }) %>
-        </div>
-      <% } %>
-      <% if (alertas.porEntregar.length) { %>
-        <p class="ayuda" style="margin:0 0 12px">Material vendido por entregar:
-          <% alertas.porEntregar.forEach((b, k) => { %><%= k ? ' · ' : ' ' %><%= b.nombre %>: <%= b.facturas %> factura(s)<% }) %>.
-          <a href="/inventario/entregas">Ver</a></p>
-      <% } %>
-    <% } %>
     <div class="tarjetas">
       <div class="tarjeta venta"><span>Vendido hoy (todos)</span><strong><%= fmt(totales.venta) %></strong></div>
       <div class="tarjeta"><span>Costo del material</span><strong><%= fmt(totales.costo) %></strong></div>

@@ -2,7 +2,7 @@
    con lo que debería haber.
 
    Lo que debería haber = base del día (con lo que amaneció la caja)
-                        + efectivo cobrado por esa caja (ventas y abonos de clientes)
+                        + efectivo cobrado por esa caja
                         − gastos pagados de esa caja.
 
    La transferencia no entra: ese dinero está en el banco, no en el cajón. */
@@ -53,7 +53,7 @@ function lineasContadas(detalle) {
 
 // Cuánto efectivo movió ESTA caja (este usuario) en el día, que es contra lo que se cuenta.
 async function efectivoDeLaCaja(pool, { almacenId, fecha, usuarioId }) {
-  const [pagos, gastos, abonos] = await Promise.all([
+  const [pagos, gastos] = await Promise.all([
     pool.query(
       `SELECT COALESCE(SUM(p.valor),0) AS valor
          FROM documento_pagos p JOIN documentos d ON d.id = p.documento_id
@@ -66,14 +66,8 @@ async function efectivoDeLaCaja(pool, { almacenId, fecha, usuarioId }) {
         WHERE almacen_id = $1 AND fecha = $2 AND registrado_por = $3`,
       [almacenId, fecha, usuarioId]
     ),
-    // Abonos de clientes a crédito recibidos en efectivo por esta caja.
-    pool.query(
-      `SELECT COALESCE(SUM(valor),0) AS valor FROM abonos
-        WHERE almacen_id = $1 AND fecha = $2 AND registrado_por = $3 AND anulado = false AND metodo ILIKE '%efectiv%'`,
-      [almacenId, fecha, usuarioId]
-    ),
   ]);
-  const efectivo = Number(pagos.rows[0].valor) + Number(abonos.rows[0].valor);
+  const efectivo = Number(pagos.rows[0].valor);
   const gastados = Number(gastos.rows[0].valor);
   return { efectivo, gastos: gastados, entregar: efectivo - gastados };
 }

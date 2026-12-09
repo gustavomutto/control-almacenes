@@ -20,7 +20,7 @@
       <% } else { %>
         <div class="campo">Almacén <b style="padding:9px 0"><%= sel.nombre %></b></div>
       <% } %>
-      <label class="campo">Buscar en la lista <input class="in" type="search" id="conteoBuscar" placeholder="Ej: tubo, bombillos, kernel" autocomplete="off"></label>
+      <label class="campo">Buscar en la lista <input class="in" type="search" id="conteoBuscar" placeholder="Ej: tubo" autocomplete="off"></label>
       <label class="campo">Nota <input class="in" id="invNota" type="text" maxlength="300" placeholder="Ej: estantería 3, contó Juan"></label>
     </div>
 
@@ -28,20 +28,19 @@
 
     <div class="tabla-scroll" style="max-height:60vh">
       <table class="tabla tabla-conteo">
-        <thead><tr><th>Producto</th><th>Categoría</th><th>Unidad</th><th class="n">El sistema dice</th><th class="n">Contado</th><th class="n">Diferencia</th></tr></thead>
+        <thead><tr><th>Producto</th><th>Unidad</th><th class="n">El sistema dice</th><th class="n">Contado</th><th class="n">Diferencia</th></tr></thead>
         <tbody>
           <% productos.forEach(p => { %>
-            <tr data-id="<%= p.id %>" data-nombre="<%= (p.nombre + ' ' + (p.categoria || '')).toLowerCase() %>" data-sistema="<%= p.existencias + (p.por_entregar || 0) %>">
+            <tr data-id="<%= p.id %>" data-nombre="<%= p.nombre.toLowerCase() %>" data-sistema="<%= p.existencias %>">
               <td><%= p.nombre %></td>
-              <td class="ayuda" style="margin:0"><%= p.categoria || '—' %></td>
               <td><%= p.unidad %></td>
-              <td class="n"><%= fmtCant(p.existencias + (p.por_entregar || 0)) %><% if (p.por_entregar) { %><br><small class="ayuda" style="margin:0">incluye <%= fmtCant(p.por_entregar) %> vendido por entregar</small><% } %></td>
+              <td class="n"><%= fmtCant(p.existencias) %></td>
               <td class="n"><input class="in n" type="number" min="0" step="0.01" inputmode="decimal" data-contado style="width:100px"></td>
               <td class="n" data-dif>—</td>
             </tr>
           <% }) %>
           <% if (productos.length === 0) { %>
-            <tr><td colspan="6" class="vacio">Este almacén no tiene productos con control de inventario.</td></tr>
+            <tr><td colspan="5" class="vacio">Este almacén no tiene productos con control de inventario.</td></tr>
           <% } %>
         </tbody>
       </table>
