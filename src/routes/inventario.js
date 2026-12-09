@@ -7,6 +7,7 @@ const { hoyISO } = require('../lib/fecha');
 const { fechaTexto, horaTexto, papelCss, papelEfectivo } = require('../lib/impresion');
 const historial = require('../lib/historial');
 const kardex = require('../lib/kardex');
+const entregas = require('../lib/entregas');
 const { crearTraslado, cargarTraslado, listarTraslados } = require('../lib/traslados');
 
 const router = express.Router();
@@ -69,23 +70,27 @@ const comun = (req, sedes, extra) => ({
 async function datosExistencias(req) {
   const sedes = await sedesPermitidas(req);
   const sel = escoger(sedes, req.query.almacen, true);
-  const filtro = ['cero', 'negativos', 'con'].includes(req.query.filtro) ? req.query.filtro : '';
+  const filtro = ['cero', 'negativos', 'con', 'bajo', 'entregar'].includes(req.query.filtro) ? req.query.filtro : '';
   const buscar = String(req.query.buscar || '').trim().slice(0, 80);
   const conQuitados = req.query.quitados === '1';
+  const categoria = /^(\d+|sin)$/.test(String(req.query.categoria || '')) ? String(req.query.categoria) : '';
+  const { rows: categorias } = await pool.query('SELECT id, nombre FROM categorias ORDER BY nombre');
   const datos = sel.ids.length
-    ? await kardex.existencias(pool, { almacenIds: sel.ids, buscar, filtro, conQuitados })
+    ? await kardex.existencias(pool, { almacenIds: sel.ids, buscar, filtro, conQuitados, categoria })
     : { productos: [], totales: { productos: 0, con: 0, cero: 0, negativos: 0, unidades: 0 } };
-  return { sedes, sel, filtro, buscar, conQuitados, datos };
+  return { sedes, sel, filtro, buscar, conQuitados, datos, categoria, categorias };
 }
 
 router.get('/', async (req, res) => {
-  const { sedes, sel, filtro, buscar, conQuitados, datos } = await datosExistencias(req);
-  const actual = { almacen: sel.elegido, filtro, buscar, quitados: conQuitados ? '1' : '' };
+  const { sedes, sel, filtro, buscar, conQuitados, datos, categoria, categorias } = await datosExistencias(req);
+  const actual = { almacen: sel.elegido, filtro, buscar, quitados: conQuitados ? '1' : '', categoria };
   res.render('inventario/existencias', comun(req, sedes, {
     sel,
     filtro,
     buscar,
     conQuitados,
+    categoria,
+    categorias,
     ...datos,
     hoy: hoyISO(),
     enlace: (c) => enlace('/inventario', { ...actual, ...c }),
@@ -181,8 +186,14 @@ router.get('/producto/:id', async (req, res) => {
 
 async function productosPara(almacenId) {
   const { rows } = await pool.query(
-    `SELECT id, nombre, unidad, existencias::float8 AS existencias
-       FROM productos WHERE almacen_id = $1 AND activo = true AND controla_stock = true ORDER BY nombre`,
+    `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, g.nombre AS categoria,
+            COALESCE((SELECT SUM(i.pendiente) FROM documento_items i JOIN documentos d ON d.id = i.documento_id
+                       WHERE i.producto_id = p.id AND i.pendiente > 0 AND d.tipo = 'factura' AND d.anulada = false), 0)::float8
+              AS por_entregar
+       FROM productos p
+       LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
+      WHERE p.almacen_id = $1 AND p.activo = true AND p.controla_stock = true
+      ORDER BY g.nombre NULLS LAST, p.nombre`,
     [almacenId]
   );
   return rows;
@@ -301,6 +312,125 @@ router.post('/documentos/:id/anular', async (req, res) => {
     );
   } catch (err) {
     res.redirect(`/inventario/documentos/${req.params.id}?error=` + encodeURIComponent(err.message));
+  }
+});
+
+// ======================= MATERIAL POR ENTREGAR =======================
+// Lo vendido que sigue en los almacenes. Solo jefa y administrador anulan una entrega.
+
+router.get('/entregas', async (req, res) => {
+  const sedes = await sedesPermitidas(req);
+  const sel = escoger(sedes, req.query.almacen, true);
+  const r = rango(req);
+  const [pendientes, hechas] = await Promise.all([
+    Promise.all(sel.ids.map((id) => entregas.facturasPendientes(pool, { almacenId: id }))).then((l) =>
+      l.flat().map((f) => ({ ...f, almacen: (sedes.find((s) => s.id === f.almacen_id) || {}).nombre }))
+    ),
+    sel.ids.length ? entregas.listarEntregas(pool, { almacenIds: sel.ids, desde: r.desde, hasta: r.hasta }) : [],
+  ]);
+  const actual = { almacen: sel.elegido, desde: r.desde, hasta: r.hasta };
+  res.render('inventario/entregas', comun(req, sedes, {
+    ...r,
+    sel,
+    pendientes,
+    hechas,
+    puedeAnular: ['jefa', 'admin'].includes(req.session.usuario.rol),
+    enlace: (c) => enlace('/inventario/entregas', { ...actual, ...c }),
+    activo: 'inv-entregas',
+  }));
+});
+
+router.post('/entregas/:id(\\d+)/anular', async (req, res) => {
+  try {
+    if (!['jefa', 'admin'].includes(req.session.usuario.rol)) throw new Error('Solo la jefa o un administrador anulan entregas.');
+    const e = await entregas.anularEntrega(pool, { entregaId: Number(req.params.id), usuarioId: req.session.usuario.id });
+    res.redirect('/inventario/entregas?ok=' + encodeURIComponent(`Entrega N° ${e.numero} anulada: ese material vuelve a quedar por entregar.`));
+  } catch (err) {
+    res.redirect('/inventario/entregas?error=' + encodeURIComponent(err.message));
+  }
+});
+
+// ======================= STOCK MÍNIMO =======================
+// Mínimo general (catálogo: vale para todos los almacenes) o propio de un almacén.
+
+router.get('/minimos', async (req, res) => {
+  const sedes = await sedesPermitidas(req);
+  const { rows: cat } = await pool.query('SELECT COUNT(*)::int AS n FROM catalogo WHERE activo');
+  const soloSuyo = req.session.usuario.rol === 'inventario' && req.session.usuario.almacenId;
+  const general = cat[0].n > 0 && !soloSuyo && (req.query.almacen === 'general' || req.query.almacen === undefined);
+  const sel = general ? { elegido: 'general', ids: [], nombre: 'General (todos los almacenes)' } : escoger(sedes, req.query.almacen, false);
+  const buscar = String(req.query.buscar || '').trim().slice(0, 80);
+  let filas = [];
+  if (general) {
+    const { rows } = await pool.query(
+      `SELECT c.id, c.nombre, c.unidad, c.stock_minimo::float8 AS minimo, g.nombre AS categoria
+         FROM catalogo c LEFT JOIN categorias g ON g.id = c.categoria_id
+        WHERE c.activo ${buscar ? "AND c.nombre ILIKE '%' || $1 || '%'" : ''}
+        ORDER BY g.nombre NULLS LAST, c.nombre`,
+      buscar ? [buscar] : []
+    );
+    filas = rows;
+  } else if (sel.ids.length) {
+    const { rows } = await pool.query(
+      `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, p.stock_minimo::float8 AS propio,
+              c.stock_minimo::float8 AS general, ${kardex.MINIMO}::float8 AS minimo, g.nombre AS categoria
+         FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
+        WHERE p.almacen_id = $1 AND p.activo AND p.controla_stock ${buscar ? "AND p.nombre ILIKE '%' || $2 || '%'" : ''}
+        ORDER BY g.nombre NULLS LAST, p.nombre`,
+      buscar ? [sel.ids[0], buscar] : [sel.ids[0]]
+    );
+    filas = rows;
+  }
+  res.render('inventario/minimos', comun(req, sedes, {
+    sel,
+    general,
+    buscar,
+    filas,
+    hayCatalogo: cat[0].n > 0 && !soloSuyo,
+    activo: 'inv-minimos',
+  }));
+});
+
+router.post('/minimos', async (req, res) => {
+  const general = req.body.almacen === 'general';
+  const volver = '/inventario/minimos?almacen=' + encodeURIComponent(req.body.almacen || '') +
+    (req.body.buscar ? '&buscar=' + encodeURIComponent(req.body.buscar) : '');
+  const client = await pool.connect();
+  try {
+    const sedes = await sedesPermitidas(req);
+    const almacenId = Number(req.body.almacen);
+    if (!general && !sedes.some((s) => s.id === almacenId)) throw new Error('No puedes cambiar ese almacén.');
+    if (general && req.session.usuario.rol === 'inventario' && req.session.usuario.almacenId) {
+      throw new Error('El mínimo general lo cambia la administración o el inventario general.');
+    }
+    const valor = (v) => {
+      const t = String(v ?? '').trim().replace(',', '.');
+      if (t === '') return null;
+      const n = Number(t);
+      if (!Number.isFinite(n) || n < 0) throw new Error('Los mínimos no pueden ser negativos.');
+      return n;
+    };
+    let cambios = 0;
+    await client.query('BEGIN');
+    for (const k of Object.keys(req.body)) {
+      const m = k.match(/^min_(\d+)$/);
+      if (!m) continue;
+      const v = valor(req.body[k]);
+      const r = general
+        ? await client.query('UPDATE catalogo SET stock_minimo = $1 WHERE id = $2 AND stock_minimo IS DISTINCT FROM $1', [v, Number(m[1])])
+        : await client.query(
+            'UPDATE productos SET stock_minimo = $1 WHERE id = $2 AND almacen_id = $3 AND stock_minimo IS DISTINCT FROM $1',
+            [v, Number(m[1]), almacenId]
+          );
+      cambios += r.rowCount;
+    }
+    await client.query('COMMIT');
+    res.redirect(volver + '&ok=' + encodeURIComponent(cambios ? `${cambios} mínimo(s) guardado(s).` : 'No había cambios.'));
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    res.redirect(volver + '&error=' + encodeURIComponent(err.message));
+  } finally {
+    client.release();
   }
 });
 

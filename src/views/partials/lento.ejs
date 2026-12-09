@@ -1,0 +1,11 @@
+<script>
+  // Las operaciones grandes del catálogo pueden tardar: se avisa y no se deja pulsar dos veces.
+  document.querySelectorAll('form[data-lento]').forEach(function (f) {
+    f.addEventListener('submit', function (e) {
+      if (e.defaultPrevented) return;
+      var b = f.querySelector('button[type=submit], button:not([type])');
+      if (!b) return;
+      setTimeout(function () { b.disabled = true; b.textContent = 'Trabajando… puede tardar hasta un minuto'; }, 0);
+    });
+  });
+</script>

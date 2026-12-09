@@ -87,6 +87,8 @@
           <tr<%= d.anulada ? ' class="anulada"' : '' %>>
             <td>
               <%= d.numero %><%= d.anulada ? ' (anulada)' : '' %>
+              <% if (!d.anulada && Number(d.pendiente) > 0) { %><a class="etiqueta pend" href="/almacen/entregas/factura/<%= d.id %>" title="Material por entregar">por entregar</a><% } %>
+              <% if (d.a_credito) { %><small class="etiqueta cred-solicitado">crédito</small><% } %>
               <% if (tipo === 'factura' && Number(d.formas) > 1) { %><small class="etiqueta">mixta</small><% } %>
               <% if (q) { %><br><small class="ayuda" style="margin:0"><%= fechaISO(d.fecha) %></small><% } %>
               <% if (tipo === 'factura' && d.cotizacion_numero) { %>
@@ -101,12 +103,12 @@
                   <input type="hidden" name="fecha" value="<%= fecha %>">
                   <input type="hidden" name="pago" value="<%= pago %>">
                   <select name="metodo_1">
-                    <% metodos.forEach(m => { %><option <%= (d.pagos || '').startsWith(m) ? 'selected' : '' %>><%= m %></option><% }) %>
+                    <% (d.cliente_id ? metodos.concat(['Crédito']) : metodos).forEach(m => { %><option <%= (d.pagos || '').startsWith(m) ? 'selected' : '' %>><%= m %></option><% }) %>
                   </select>
                   <input class="in n" type="number" name="valor_1" min="0" step="1" value="<%= Math.round(Number(d.total)) %>">
                   <select name="metodo_2">
                     <option value="">— y algo más…</option>
-                    <% metodos.forEach(m => { %><option><%= m %></option><% }) %>
+                    <% (d.cliente_id ? metodos.concat(['Crédito']) : metodos).forEach(m => { %><option><%= m %></option><% }) %>
                   </select>
                   <input class="in n" type="number" name="valor_2" min="0" step="1" placeholder="0">
                   <button class="btn linea mini" type="submit">Guardar pago</button>

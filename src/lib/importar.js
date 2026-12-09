@@ -164,7 +164,8 @@ function inventarioExcel(productos, { conCosto = false } = {}) {
       precio_venta: Number(p.precio_venta),
     };
     if (conCosto) fila.precio_costo = Number(p.precio_costo);
-    fila.existencias = Number(p.existencias);
+    // Lo vendido por entregar sigue en el almacén: el Excel trae lo FÍSICO, que es lo que se cuenta.
+    fila.existencias = Number(p.existencias) + Number(p.por_entregar || 0);
     fila.controla_stock = p.controla_stock ? 'si' : 'no';
     return fila;
   });

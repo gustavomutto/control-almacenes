@@ -28,9 +28,10 @@
       <%- L('/almacen/productos', activo === 'productos', 'productos', 'Productos') %>
       <%- L('/almacen/rapidos', activo === 'rapidos', 'rapidos', 'Rápidos') %>
       <%- L('/almacen/traslados', activo === 'traslados', 'traslados', 'Traslados') %>
-      <%- L('/almacen/salidas', activo === 'salidas', 'salida', 'Salidas') %>
+      <%- L('/almacen/entregas', activo === 'entregas' || activo === 'salidas', 'entregas', 'Entregas') %>
       <% if (typeof bodega !== 'undefined' && bodega) { %><%- L('/almacen/bodega', activo === 'bodega', 'bodega', 'Bodega') %><% } %>
-      <%- G('Caja') %>
+      <%- G('Clientes y caja') %>
+      <%- L('/almacen/clientes', activo === 'clientes', 'clientes', 'Clientes') %>
       <%- L('/almacen/movimiento', activo === 'movimiento', 'movimiento', 'Movimiento') %>
       <%- L('/almacen/caja', activo === 'caja', 'caja', 'Caja') %>
       <%- L('/almacen/datos', activo === 'datos', 'datos', 'Mis datos') %>
@@ -46,9 +47,11 @@
       <%- G('Dinero') %>
       <%- L('/jefa/gastos', activo === 'gastos', 'gastos', 'Gastos') %>
       <%- L('/jefa/costos', activo === 'costos', 'costos', 'Costos') %>
+      <%- L('/jefa/clientes', activo === 'clientes', 'clientes', 'Clientes') %>
       <%- G('Mercancía') %>
       <%- L('/jefa/traslados', activo === 'traslados', 'traslados', 'Traslados') %>
       <%- L('/jefa/bodegas', activo === 'bodegas', 'bodega', 'Bodega') %>
+      <%- L('/jefa/catalogo', activo === 'catalogo', 'catalogo', 'Catálogo') %>
       <%- L('/inventario', String(activo).startsWith('inv-'), 'inventario', 'Inventario') %>
       <%- G('Herramientas') %>
       <%- L('/jefa/importar', activo === 'importar', 'excel', 'Subir Excel') %>

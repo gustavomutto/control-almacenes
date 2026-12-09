@@ -1,0 +1,98 @@
+<%- include('../partials/head', { titulo: cliente.nombre + ' — Clientes' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <p style="margin:0 0 8px"><a href="/jefa/clientes">← Clientes y cartera</a></p>
+  <% const esAdmin = usuario.rol === 'admin' %>
+
+  <div class="panel">
+    <h2 style="margin-bottom:2px"><%= cliente.nombre %></h2>
+    <p class="ayuda" style="margin:0 0 12px">
+      <%= cliente.documento ? 'Doc. ' + cliente.documento : 'Sin cédula/NIT' %> · <%= cliente.telefono || 'sin teléfono' %>
+      <% if (cliente.direccion) { %> · <%= cliente.direccion %><% } %> · Registrado en <%= cliente.almacen_nombre || '—' %>
+    </p>
+    <div class="tarjetas">
+      <div class="tarjeta"><span>Crédito</span><strong style="font-size:18px"><%= cliente.estadoTexto %></strong></div>
+      <div class="tarjeta"><span>Cupo · plazo</span><strong><%= cliente.cupo ? fmt(cliente.cupo) : '—' %></strong><small><%= cliente.plazo_dias %> días</small></div>
+      <div class="tarjeta gastos"><span>Debe</span><strong><%= fmt(cliente.saldo) %></strong></div>
+      <div class="tarjeta margen"><span>Disponible</span><strong><%= cliente.credito === 'autorizado' ? fmt(cliente.disponible) : '—' %></strong></div>
+    </div>
+    <% if (diasMora > 0) { %>
+      <div class="mensaje error">Deuda vencida: debe desde el <%= fechaCorta(debeDesde) %> (<%= diasMora %> días después del plazo).</div>
+    <% } %>
+    <% if (cliente.autorizado_en) { %>
+      <p class="ayuda" style="margin:0">Última decisión de crédito: <%= cliente.autorizado_quien || '—' %>, <%= fechaHora(cliente.autorizado_en) %>.</p>
+    <% } %>
+  </div>
+
+  <div class="panel">
+    <h3>Crédito</h3>
+    <% if (cliente.credito === 'solicitado') { %>
+      <p class="aviso-caja" style="margin-top:0">
+        <b><%= cliente.solicitado_quien || 'El almacén' %></b> pidió un cupo de <b><%= fmt(cliente.cupo_solicitado) %></b>
+        el <%= fechaHora(cliente.solicitado_en) %>.<% if (cliente.solicitud_nota) { %><br>«<%= cliente.solicitud_nota %>»<% } %>
+      </p>
+    <% } %>
+    <% if (esAdmin) { %>
+      <form method="post" action="/jefa/clientes/<%= cliente.id %>/credito" class="rejilla tres">
+        <input type="hidden" name="accion" value="autorizar">
+        <label class="campo">Cupo autorizado <input class="in n" type="number" name="cupo" min="1" step="1" required
+          value="<%= cliente.credito === 'solicitado' ? cliente.cupo_solicitado : (cliente.cupo || '') %>"></label>
+        <label class="campo">Plazo (días) <input class="in n" type="number" name="plazo" min="1" max="365" value="<%= cliente.plazo_dias %>"></label>
+        <div style="align-self:end"><button class="btn cobrar" type="submit"><%= cliente.credito === 'autorizado' ? 'Cambiar cupo y plazo' : 'Autorizar crédito' %></button></div>
+      </form>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <% if (cliente.credito === 'autorizado') { %>
+          <form method="post" action="/jefa/clientes/<%= cliente.id %>/credito" onsubmit="return confirm('¿Suspender el crédito? Ya no podrá comprar a crédito.')">
+            <input type="hidden" name="accion" value="suspender"><button class="btn linea" type="submit">Suspender crédito</button></form>
+        <% } %>
+        <% if (cliente.credito !== 'no') { %>
+          <form method="post" action="/jefa/clientes/<%= cliente.id %>/credito" onsubmit="return confirm('<%= cliente.credito === 'solicitado' ? '¿Negar la solicitud?' : '¿Quitar el crédito?' %>')">
+            <input type="hidden" name="accion" value="negar"><button class="btn peligro" type="submit"><%= cliente.credito === 'solicitado' ? 'Negar solicitud' : 'Quitar crédito' %></button></form>
+        <% } %>
+      </div>
+    <% } else { %>
+      <p class="ayuda">Solo un administrador puede autorizar, cambiar o suspender el crédito.</p>
+    <% } %>
+  </div>
+
+  <div class="panel">
+    <h3>Estado de cuenta</h3>
+    <div class="tabla-scroll-x">
+    <table data-paginar class="tabla">
+      <thead><tr><th>Fecha</th><th>Movimiento</th><th>Almacén</th><th class="n">Compra a crédito</th><th class="n">Abono</th><th class="n">Saldo</th><% if (esAdmin) { %><th></th><% } %></tr></thead>
+      <tbody>
+        <% movimientos.forEach(m => { %>
+          <tr class="<%= m.anulado ? 'anulada' : '' %>">
+            <td style="white-space:nowrap"><%= fechaCorta(m.fecha) %></td>
+            <td><% if (m.clase === 'compra') { %>Factura N° <%= m.numero %><% } else { %>Abono N° <%= m.numero %> (<%= m.metodo %>, <%= m.quien || '—' %>)<%= m.anulado ? ' — anulado por ' + (m.anulado_quien || '—') : '' %><% } %></td>
+            <td><%= m.almacen %></td>
+            <td class="n"><%= m.clase === 'compra' ? fmt(m.valor) : '' %></td>
+            <td class="n"><%= m.clase === 'abono' ? fmt(m.valor) : '' %></td>
+            <td class="n"><b><%= fmt(m.saldo) %></b></td>
+            <% if (esAdmin) { %><td class="n"><% if (m.clase === 'abono' && !m.anulado) { %>
+              <form method="post" action="/jefa/abonos/<%= m.id %>/anular" onsubmit="return confirm('¿Anular el abono N° <%= m.numero %>? La deuda vuelve a subir.')">
+                <button class="btn peligro mini" type="submit">Anular</button></form><% } %></td><% } %>
+          </tr>
+        <% }) %>
+        <% if (movimientos.length === 0) { %><tr><td colspan="7" class="vacio">Sin compras a crédito.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Datos del cliente</h3>
+    <form method="post" action="/jefa/clientes/<%= cliente.id %>/editar" class="rejilla tres">
+      <label class="campo">Nombre completo <input class="in" name="nombre" required maxlength="160" value="<%= cliente.nombre %>"></label>
+      <label class="campo">Cédula o NIT <input class="in" name="documento" maxlength="30" value="<%= cliente.documento || '' %>"></label>
+      <label class="campo">Teléfono <input class="in" name="telefono" maxlength="40" value="<%= cliente.telefono || '' %>"></label>
+      <label class="campo">Dirección <input class="in" name="direccion" maxlength="160" value="<%= cliente.direccion || '' %>"></label>
+      <label class="campo">Nota <input class="in" name="nota" maxlength="300" value="<%= cliente.nota || '' %>"></label>
+      <div style="align-self:end"><button class="btn linea" type="submit">Guardar datos</button></div>
+    </form>
+  </div>
+</main>
+</body>
+</html>
