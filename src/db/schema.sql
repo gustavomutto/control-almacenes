@@ -574,3 +574,26 @@ ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS usa_color BOOLEAN NOT NULL DEFAULT
 ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS colores TEXT[];
 ALTER TABLE productos ADD COLUMN IF NOT EXISTS colores TEXT[];
 ALTER TABLE documento_items ADD COLUMN IF NOT EXISTS color TEXT;
+
+-- Recuperar clave o usuario. Quien olvidó su clave hace la solicitud desde el login; al
+-- administrador le llega un correo para aprobarla y, al aprobar, recibe el link para poner
+-- la clave nueva (se lo pasa a la persona). De los dos enlaces solo se guarda el hash:
+-- quien lea la base no puede usarlos.
+CREATE TABLE IF NOT EXISTS recuperaciones (
+  id SERIAL PRIMARY KEY,
+  usuario_id INTEGER REFERENCES usuarios(id) ON DELETE CASCADE,
+  escrito TEXT NOT NULL,            -- lo que la persona escribió: su usuario o su almacén
+  contacto TEXT,                    -- nombre y celular, para saber a quién pasarle el link
+  estado TEXT NOT NULL DEFAULT 'pendiente'
+    CHECK (estado IN ('pendiente','aprobada','rechazada','usada')),
+  aprobar_hash TEXT NOT NULL UNIQUE,
+  clave_hash TEXT UNIQUE,
+  correo_enviado BOOLEAN NOT NULL DEFAULT false,
+  ip TEXT,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decidido_en TIMESTAMPTZ,
+  decidido_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  link_vence TIMESTAMPTZ,
+  usado_en TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS recuperaciones_estado ON recuperaciones (estado, creado_en DESC);

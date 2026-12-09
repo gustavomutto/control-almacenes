@@ -1,0 +1,57 @@
+<%- include('../partials/head', { titulo: 'Solicitudes de clave' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <p style="margin:0 0 10px"><a href="/jefa/admin">← Almacenes y usuarios</a></p>
+  <% if (!correoListo) { %>
+    <div class="aviso-caja">
+      <b>El envío de correos todavía no está configurado.</b> Las solicitudes llegan igual y las puedes aprobar desde aquí.
+      Para que también te lleguen a <b><%= correoAdmin %></b> falta poner la llave de Brevo (variable <code>BREVO_API_KEY</code>) en Railway.
+    </div>
+  <% } %>
+  <div class="panel">
+    <h2>Solicitudes de clave</h2>
+    <p class="ayuda">Al aprobar, te damos un link para pasarle a la persona (sirve una vez y dura <%= 24 %> horas). Con él ve su usuario y pone su clave nueva.</p>
+    <div class="tabla-scroll-x">
+    <table data-paginar class="tabla">
+      <thead><tr><th>Pedida</th><th>Escribió</th><th>Contacto</th><th>Cuenta</th><th>Estado</th><th></th></tr></thead>
+      <tbody>
+        <% lista.forEach(s => { %>
+          <tr>
+            <td style="white-space:nowrap"><%= fechaHora(s.creado_en) %></td>
+            <td><%= s.escrito %></td>
+            <td><%= s.contacto || '—' %></td>
+            <td><%= s.usuario_id ? s.nombre + ' (' + s.usuario + ')' : '—' %><% if (s.almacen) { %><br><small class="ayuda"><%= s.almacen %></small><% } %></td>
+            <td>
+              <span class="estado-sol <%= s.estado %>"><%= { pendiente: 'Por revisar', aprobada: s.vencido_link ? 'Link vencido' : 'Aprobada', usada: 'Clave cambiada', rechazada: 'Rechazada' }[s.estado] %></span>
+              <% if (s.estado === 'pendiente' && !s.correo_enviado) { %><br><small class="ayuda">No salió el correo</small><% } %>
+            </td>
+            <td>
+              <% if (s.estado === 'pendiente') { %>
+                <div class="acciones-sol">
+                  <form method="post" action="/jefa/recuperaciones/<%= s.id %>/aprobar">
+                    <% if (!s.usuario_id) { %>
+                      <select name="usuario_id" required aria-label="De quién es la cuenta">
+                        <option value="">¿De quién es?</option>
+                        <% usuarios.forEach(u => { %><option value="<%= u.id %>"><%= u.almacen ? u.almacen + ' · ' : '' %><%= u.usuario %></option><% }) %>
+                      </select>
+                    <% } %>
+                    <button class="btn prim mini" type="submit">Aprobar</button>
+                  </form>
+                  <form method="post" action="/jefa/recuperaciones/<%= s.id %>/rechazar">
+                    <button class="btn peligro mini" type="submit">Rechazar</button>
+                  </form>
+                </div>
+              <% } %>
+            </td>
+          </tr>
+        <% }) %>
+        <% if (lista.length === 0) { %><tr><td colspan="6" class="vacio">No hay solicitudes en los últimos 30 días.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</main>
+</body>
+</html>

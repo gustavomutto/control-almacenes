@@ -22,7 +22,7 @@
 
   <div class="panel">
     <h3>Material vendido hoy</h3>
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Material</th><th class="n">Cantidad</th><th>Unidad</th><th class="n">Vendido</th></tr></thead>
       <tbody>
         <% movimiento.vendido.forEach(l => { %>
@@ -125,7 +125,7 @@
 
   <div class="panel">
     <h3>Registro de los últimos días</h3>
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Día</th><th class="n">Facturas</th><th class="n">Unidades vendidas</th><th class="n">Vendido</th><th></th></tr></thead>
       <tbody>
         <% dias.forEach(d => { %>

@@ -1,47 +1,87 @@
-<% if (modoPrueba) { %>
-<div class="franja-prueba">COPIA DE PRUEBA — lo que hagas aquí no afecta los almacenes reales</div>
-<% } %>
-<header class="barra">
-  <div class="marca">
-    <strong><%= usuario.rol === 'almacen' ? usuario.almacenNombre : 'Control de almacenes' %></strong>
-    <small><%= usuario.rol === 'almacen' ? 'Facturación' : usuario.rol === 'inventario' ? 'Inventario' + (usuario.almacenNombre ? ' · ' + usuario.almacenNombre : '') : (usuario.rol === 'admin' ? 'Administrador' : 'Vista general') %></small>
+<%
+  // Menú lateral. En el celular se vuelve una barra arriba con un botón para abrirlo.
+  const L = (href, clave, ico, texto, extra) =>
+    `<a href="${href}" class="${clave ? 'activo' : ''}" title="${texto}">${icono(ico)}<span class="t">${texto}</span>${extra || ''}</a>`;
+  const G = (texto) => `<div class="nav-grupo">${texto}</div>`;
+  const rolTexto = usuario.rol === 'almacen' ? 'Facturación'
+    : usuario.rol === 'inventario' ? 'Inventario' + (usuario.almacenNombre ? ' · ' + usuario.almacenNombre : '')
+    : usuario.rol === 'admin' ? 'Administrador' : 'Vista general';
+  const titulo = usuario.rol === 'almacen' ? usuario.almacenNombre : 'Control de almacenes';
+  const inicial = String(usuario.nombre || usuario.usuario || '?').trim().charAt(0).toUpperCase();
+  const pendientesClave = typeof solicitudesClave !== 'undefined' ? solicitudesClave : 0;
+%>
+<header class="barra" id="barra">
+  <div class="barra-cab">
+    <a class="marca" href="/" title="<%= titulo %>">
+      <span class="marca-logo" aria-hidden="true"><%= (titulo || 'C').trim().charAt(0).toUpperCase() %></span>
+      <span class="marca-txt"><strong><%= titulo %></strong><small><%= rolTexto %></small></span>
+    </a>
+    <button class="barra-menu" type="button" aria-expanded="false" aria-controls="barraNav" title="Menú"><%- icono('menu') %></button>
   </div>
-  <nav>
+  <nav class="barra-nav" id="barraNav">
     <% if (usuario.rol === 'almacen') { %>
-      <a href="/almacen" class="<%= activo === 'facturar' ? 'activo' : '' %>">Facturar</a>
-      <a href="/almacen/cotizar" class="<%= activo === 'cotizar' ? 'activo' : '' %>">Cotizar</a>
-      <a href="/almacen/documentos" class="<%= activo === 'documentos' ? 'activo' : '' %>">Facturas</a>
-      <a href="/almacen/productos" class="<%= activo === 'productos' ? 'activo' : '' %>">Productos</a>
-      <a href="/almacen/rapidos" class="<%= activo === 'rapidos' ? 'activo' : '' %>">Rápidos</a>
-      <a href="/almacen/traslados" class="<%= activo === 'traslados' ? 'activo' : '' %>">Traslados</a>
-      <a href="/almacen/entregas" class="<%= activo === 'entregas' || activo === 'salidas' ? 'activo' : '' %>">Entregas</a>
-      <a href="/almacen/clientes" class="<%= activo === 'clientes' ? 'activo' : '' %>">Clientes</a>
-      <% if (typeof bodega !== 'undefined' && bodega) { %>
-        <a href="/almacen/bodega" class="<%= activo === 'bodega' ? 'activo' : '' %>">Bodega</a>
-      <% } %>
-      <a href="/almacen/movimiento" class="<%= activo === 'movimiento' ? 'activo' : '' %>">Movimiento</a>
-      <a href="/almacen/caja" class="<%= activo === 'caja' ? 'activo' : '' %>">Caja</a>
-      <a href="/almacen/datos" class="<%= activo === 'datos' ? 'activo' : '' %>">Mis datos</a>
+      <%- G('Vender') %>
+      <%- L('/almacen', activo === 'facturar', 'facturar', 'Facturar') %>
+      <%- L('/almacen/cotizar', activo === 'cotizar', 'cotizar', 'Cotizar') %>
+      <%- L('/almacen/documentos', activo === 'documentos', 'documentos', 'Facturas') %>
+      <%- G('Mercancía') %>
+      <%- L('/almacen/productos', activo === 'productos', 'productos', 'Productos') %>
+      <%- L('/almacen/rapidos', activo === 'rapidos', 'rapidos', 'Rápidos') %>
+      <%- L('/almacen/traslados', activo === 'traslados', 'traslados', 'Traslados') %>
+      <%- L('/almacen/entregas', activo === 'entregas' || activo === 'salidas', 'entregas', 'Entregas') %>
+      <% if (typeof bodega !== 'undefined' && bodega) { %><%- L('/almacen/bodega', activo === 'bodega', 'bodega', 'Bodega') %><% } %>
+      <%- G('Clientes y caja') %>
+      <%- L('/almacen/clientes', activo === 'clientes', 'clientes', 'Clientes') %>
+      <%- L('/almacen/movimiento', activo === 'movimiento', 'movimiento', 'Movimiento') %>
+      <%- L('/almacen/caja', activo === 'caja', 'caja', 'Caja') %>
+      <%- L('/almacen/datos', activo === 'datos', 'datos', 'Mis datos') %>
     <% } else if (usuario.rol === 'inventario') { %>
-      <%- include('inv_menu', { activo }) %>
+      <%- G('Inventario') %>
+      <%- include('inv_menu', { activo, conIconos: true }) %>
     <% } else { %>
-      <a href="/jefa" class="<%= activo === 'panel' ? 'activo' : '' %>">Hoy</a>
-      <a href="/jefa/cajas" class="<%= activo === 'cajas' ? 'activo' : '' %>">Cajas</a>
-      <a href="/jefa/reporte" class="<%= activo === 'reporte' ? 'activo' : '' %>">Reporte mensual</a>
-      <a href="/jefa/productos" class="<%= activo === 'productos' ? 'activo' : '' %>">Por producto</a>
-      <a href="/jefa/gastos" class="<%= activo === 'gastos' ? 'activo' : '' %>">Gastos</a>
-      <a href="/jefa/costos" class="<%= activo === 'costos' ? 'activo' : '' %>">Costos</a>
-      <a href="/jefa/traslados" class="<%= activo === 'traslados' ? 'activo' : '' %>">Traslados</a>
-      <a href="/jefa/bodegas" class="<%= activo === 'bodegas' ? 'activo' : '' %>">Bodega</a>
-      <a href="/jefa/catalogo" class="<%= activo === 'catalogo' ? 'activo' : '' %>">Catálogo</a>
-      <a href="/jefa/clientes" class="<%= activo === 'clientes' ? 'activo' : '' %>">Clientes</a>
-      <a href="/inventario" class="<%= String(activo).startsWith('inv-') ? 'activo' : '' %>">Inventario</a>
-      <a href="/jefa/importar" class="<%= activo === 'importar' ? 'activo' : '' %>">Subir Excel</a>
-      <a href="/jefa/reparar" class="<%= activo === 'reparar' ? 'activo' : '' %>">Reparar</a>
+      <%- G('Resumen') %>
+      <%- L('/jefa', activo === 'panel', 'hoy', 'Hoy') %>
+      <%- L('/jefa/cajas', activo === 'cajas', 'cajas', 'Cajas') %>
+      <%- L('/jefa/reporte', activo === 'reporte', 'reporte', 'Reporte mensual') %>
+      <%- L('/jefa/productos', activo === 'productos', 'porProducto', 'Por producto') %>
+      <%- G('Dinero') %>
+      <%- L('/jefa/gastos', activo === 'gastos', 'gastos', 'Gastos') %>
+      <%- L('/jefa/costos', activo === 'costos', 'costos', 'Costos') %>
+      <%- L('/jefa/clientes', activo === 'clientes', 'clientes', 'Clientes') %>
+      <%- G('Mercancía') %>
+      <%- L('/jefa/traslados', activo === 'traslados', 'traslados', 'Traslados') %>
+      <%- L('/jefa/bodegas', activo === 'bodegas', 'bodega', 'Bodega') %>
+      <%- L('/jefa/catalogo', activo === 'catalogo', 'catalogo', 'Catálogo') %>
+      <%- L('/inventario', String(activo).startsWith('inv-'), 'inventario', 'Inventario') %>
+      <%- G('Herramientas') %>
+      <%- L('/jefa/importar', activo === 'importar', 'excel', 'Subir Excel') %>
+      <%- L('/jefa/reparar', activo === 'reparar', 'reparar', 'Reparar') %>
       <% if (usuario.rol === 'admin') { %>
-        <a href="/jefa/admin" class="<%= activo === 'admin' ? 'activo' : '' %>">Almacenes y usuarios</a>
+        <%- L('/jefa/admin', activo === 'admin', 'admin', 'Almacenes y usuarios',
+              pendientesClave ? `<span class="nav-num" title="Solicitudes de clave sin revisar">${pendientesClave}</span>` : '') %>
       <% } %>
     <% } %>
   </nav>
-  <form method="post" action="/logout"><button class="btn-salir" type="submit">Salir (<%= usuario.nombre %>)</button></form>
+  <div class="barra-pie">
+    <div class="quien" title="<%= usuario.nombre %>">
+      <span class="avatar" aria-hidden="true"><%= inicial %></span>
+      <span class="quien-txt"><b><%= usuario.nombre %></b><small><%= usuario.usuario %></small></span>
+    </div>
+    <div class="barra-acciones">
+      <form method="post" action="/logout"><button class="btn-salir" type="submit" title="Salir (<%= usuario.nombre %>)"><%- icono('salir') %><span class="t">Salir</span></button></form>
+      <button class="barra-plegar" type="button" title="Achicar o agrandar el menú"><%- icono('plegar') %></button>
+    </div>
+  </div>
 </header>
+<script>
+  // El menú achicado se recuerda (aparte para la pantalla de venta, que necesita más ancho).
+  (function () {
+    var b = document.getElementById('barra'), clave = <%- JSON.stringify(['facturar', 'cotizar'].includes(activo) ? 'menuMini:venta' : 'menuMini') %>, p = null;
+    b.dataset.clave = clave;
+    try { p = localStorage.getItem(clave); } catch (e) {}
+    if (p === '1' || (p === null && clave === 'menuMini:venta' && window.innerWidth < 1700)) b.classList.add('mini');
+  })();
+</script>
+<% if (modoPrueba) { %>
+<div class="franja-prueba">COPIA DE PRUEBA — lo que hagas aquí no afecta los almacenes reales</div>
+<% } %>

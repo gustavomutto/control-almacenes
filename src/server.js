@@ -12,6 +12,7 @@ const almacenRoutes = require('./routes/almacen');
 const jefaRoutes = require('./routes/jefa');
 const inventarioRoutes = require('./routes/inventario');
 const catalogoRoutes = require('./routes/catalogo');
+const recuperarRoutes = require('./routes/recuperar');
 const { requireLogin } = require('./middleware/auth');
 
 const app = express();
@@ -91,13 +92,33 @@ const formatoMomento = new Intl.DateTimeFormat('es-CO', {
   minute: '2-digit',
 });
 app.locals.fechaHora = (d) => (d ? formatoMomento.format(new Date(d)) : '');
+app.locals.icono = require('./lib/iconos').icono;
 
 app.use((req, res, next) => {
   res.locals.usuario = req.session.usuario || null;
   next();
 });
 
+// Al administrador se le avisa en el menú si hay solicitudes de clave sin revisar.
+// Se consulta como mucho una vez por minuto.
+let pendientesClave = { n: 0, hasta: 0 };
+app.use(async (req, res, next) => {
+  if (!req.session.usuario || req.session.usuario.rol !== 'admin' || req.method !== 'GET') return next();
+  try {
+    if (Date.now() > pendientesClave.hasta) {
+      const { rows } = await pool.query("SELECT COUNT(*)::int AS n FROM recuperaciones WHERE estado = 'pendiente'");
+      pendientesClave = { n: rows[0].n, hasta: Date.now() + 60000 };
+    }
+    res.locals.solicitudesClave = pendientesClave.n;
+  } catch (err) {
+    res.locals.solicitudesClave = 0;
+  }
+  next();
+});
+app.locals.olvidarPendientesClave = () => (pendientesClave.hasta = 0);
+
 app.use('/', authRoutes);
+app.use('/recuperar', recuperarRoutes);
 app.use('/almacen', requireLogin(['almacen']), almacenRoutes);
 app.use('/jefa/catalogo', requireLogin(['jefa', 'admin']), catalogoRoutes);
 app.use('/jefa', requireLogin(['jefa', 'admin']), jefaRoutes);
@@ -113,6 +134,14 @@ app.get('/', (req, res) => {
 
 app.use((req, res) => {
   res.status(404).render('404');
+});
+
+// Un error inesperado en una pantalla: se anota y se muestra un aviso, sin tumbar el programa.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error(err);
+  if (res.headersSent) return;
+  res.status(500).send('<p style="font-family:sans-serif;padding:24px">Ocurrió un error. Vuelve atrás e intenta de nuevo.</p>');
 });
 
 const PORT = process.env.PORT || 3000;

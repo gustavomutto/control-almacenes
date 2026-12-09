@@ -15,6 +15,7 @@ const historial = require('../lib/historial');
 const clientes = require('../lib/clientes');
 const entregas = require('../lib/entregas');
 const kardex = require('../lib/kardex');
+const rec = require('../lib/recuperar');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
 const router = express.Router();
@@ -868,7 +869,7 @@ router.get('/traslados', async (req, res) => {
 
   const [almacenes, historial, productos] = await Promise.all([
     pool.query(SQL_ALMACENES),
-    listarTraslados(pool, { almacenId: almacenFiltro || null, desde, hasta, limite: 200 }),
+    listarTraslados(pool, { almacenId: almacenFiltro || null, desde, hasta, limite: 500 }),
     origen
       ? pool.query(
           `SELECT id, nombre, unidad, existencias, controla_stock
@@ -1189,6 +1190,45 @@ router.get('/admin', soloAdmin, async (req, res) => {
     tempUsuario: req.query.u || null,
     activo: 'admin',
   });
+});
+
+// ---------- Solicitudes de clave (solo el administrador) ----------
+// Lo mismo que se aprueba desde el correo, por si el correo no llegó.
+function soloAdministrador(req, res, next) {
+  if (req.session.usuario.rol !== 'admin') return res.status(403).render('403');
+  next();
+}
+
+router.get('/recuperaciones', soloAdministrador, async (req, res) => {
+  const [lista, usuarios] = await Promise.all([rec.listar(pool), rec.usuariosParaEscoger(pool)]);
+  res.render('jefa/recuperaciones', {
+    lista,
+    usuarios,
+    correoListo: require('../lib/correo').configurado(),
+    correoAdmin: require('../lib/correo').CORREO_ADMIN,
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+    activo: 'admin',
+  });
+});
+
+router.post('/recuperaciones/:id(\\d+)/aprobar', soloAdministrador, async (req, res) => {
+  const r = await rec.aprobar(pool, {
+    id: req.params.id,
+    usuarioId: req.body.usuario_id,
+    decididoPor: req.session.usuario.id,
+    base: rec.urlBase(req),
+  });
+  req.app.locals.olvidarPendientesClave();
+  if (r.error) return res.redirect('/jefa/recuperaciones?error=' + encodeURIComponent(r.error));
+  res.set('Cache-Control', 'no-store');
+  res.render('recuperar/link', { r, horas: rec.HORAS_LINK, conBarra: true });
+});
+
+router.post('/recuperaciones/:id(\\d+)/rechazar', soloAdministrador, async (req, res) => {
+  const r = await rec.rechazar(pool, { id: req.params.id, decididoPor: req.session.usuario.id });
+  req.app.locals.olvidarPendientesClave();
+  res.redirect('/jefa/recuperaciones?' + (r.error ? 'error=' + encodeURIComponent(r.error) : 'ok=' + encodeURIComponent('Solicitud rechazada.')));
 });
 
 router.post('/admin/regiones', soloAdmin, async (req, res) => {

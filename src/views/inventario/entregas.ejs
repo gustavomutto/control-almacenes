@@ -20,7 +20,7 @@
       <input type="hidden" name="desde" value="<%= desde %>"><input type="hidden" name="hasta" value="<%= hasta %>">
     </form>
     <div class="tabla-scroll-x">
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><% if (sel.elegido === 'todos') { %><th>Almacén</th><% } %><th>Factura</th><th>Fecha</th><th>Cliente</th><th>Falta por entregar</th><th class="n">Unidades</th></tr></thead>
       <tbody>
         <% pendientes.forEach(f => { %>
@@ -48,7 +48,7 @@
       <button class="btn prim" type="submit">Ver</button>
     </form>
     <div class="tabla-scroll-x">
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Cuándo</th><th>Almacén</th><th>Entrega</th><th>Factura</th><th>Qué se entregó</th><th>Recibió</th><th>Quién</th><% if (puedeAnular) { %><th></th><% } %></tr></thead>
       <tbody>
         <% hechas.forEach(e => { %>

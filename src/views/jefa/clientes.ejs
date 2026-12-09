@@ -29,7 +29,7 @@
       <a href="/jefa/clientes?filtro=deben" class="<%= filtro === 'deben' ? 'activo' : '' %>">Deben</a>
     </nav>
     <div class="tabla-scroll-x">
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Cliente</th><th>Cédula / NIT</th><th>Teléfono</th><th>Crédito</th><th class="n">Cupo</th><th class="n">Debe</th><th class="n">Disponible</th><th>Registrado en</th></tr></thead>
       <tbody>
         <% lista.forEach(c => { %>

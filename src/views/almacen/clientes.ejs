@@ -21,7 +21,7 @@
       <a href="/almacen/clientes?filtro=credito" class="<%= !q && filtro === 'credito' ? 'activo' : '' %>">Con crédito</a>
     </nav>
     <div class="tabla-scroll-x">
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Cliente</th><th>Cédula / NIT</th><th>Teléfono</th><th>Crédito</th><th class="n">Debe</th><th class="n">Disponible</th></tr></thead>
       <tbody>
         <% lista.forEach(c => { %>

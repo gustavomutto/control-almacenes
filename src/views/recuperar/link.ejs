@@ -1,0 +1,26 @@
+<% const mensajeWa = 'Hola ' + r.usuario.nombre + '. Tu usuario es: ' + r.usuario.usuario + '. Abre este link para poner tu clave nueva (sirve una vez y vence en ' + horas + ' horas): ' + r.link; %>
+<% if (conBarra) { %>
+<%- include('../partials/head', { titulo: 'Link de clave nueva' }) %>
+<%- include('../partials/barra', { usuario, activo: 'admin' }) %>
+<main>
+<% } else { %>
+<%- include('../partials/head', { titulo: 'Link de clave nueva — Control de almacenes' }) %>
+<div class="caja-sola">
+<% } %>
+  <div class="<%= conBarra ? 'panel' : 'login-caja ancha' %>" style="<%= conBarra ? 'max-width:640px' : '' %>">
+    <div class="icono-redondo ok"><%- icono('conteo') %></div>
+    <h1 style="<%= conBarra ? 'font-size:24px;margin:0 0 6px' : '' %>">Aprobada</h1>
+    <p>Pásale este link a <b><%= r.usuario.nombre %></b><%= r.contacto ? ' (' + r.contacto + ')' : '' %>. Con él verá que su usuario es <b><%= r.usuario.usuario %></b> y pondrá su clave nueva. Sirve una sola vez y vence en <%= horas %> horas. También te lo mandamos al correo.</p>
+    <div class="link-copiar">
+      <input id="linkClave" type="text" value="<%= r.link %>" readonly onfocus="this.select()">
+      <button class="btn linea" type="button" data-copiar="linkClave">Copiar</button>
+    </div>
+    <div class="botones-fila">
+      <a class="btn prim" href="https://wa.me/?text=<%= encodeURIComponent(mensajeWa) %>" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+      <% if (conBarra) { %><a class="btn linea" href="/jefa/recuperaciones">Volver a las solicitudes</a><% } %>
+    </div>
+  </div>
+<% if (conBarra) { %></main><% } else { %></div><% } %>
+<script src="/js/clave.js?v=<%= v %>"></script>
+</body>
+</html>

@@ -657,7 +657,7 @@ async function listarDocumentos(pool, { almacenIds, desde, hasta, tipo }) {
       WHERE d.almacen_id = ANY($1::int[])
         AND (d.creado_en AT TIME ZONE '${ZONA}')::date BETWEEN $2 AND $3 ${cond}
       ORDER BY d.creado_en DESC
-      LIMIT 500`,
+      LIMIT 2000`,
     params
   );
   return rows;

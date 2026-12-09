@@ -4,6 +4,16 @@
   <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
   <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
 
+  <div class="panel aviso-recuperar">
+    <div>
+      <h3 style="margin:0 0 2px">Solicitudes de clave</h3>
+      <p class="ayuda" style="margin:0">Quien olvida su clave la pide desde la pantalla de entrada. Te llega al correo y también la ves aquí.</p>
+    </div>
+    <a class="btn <%= typeof solicitudesClave !== 'undefined' && solicitudesClave ? 'amber' : 'linea' %>" href="/jefa/recuperaciones">
+      <%= typeof solicitudesClave !== 'undefined' && solicitudesClave ? solicitudesClave + (solicitudesClave === 1 ? ' por revisar' : ' por revisar') : 'Ver solicitudes' %>
+    </a>
+  </div>
+
   <div class="panel">
     <h3>Sedes / regiones</h3>
     <p class="ayuda">Agrupan varios almacenes (por ejemplo Valledupar). Una región solo se puede borrar si no tiene almacenes.</p>

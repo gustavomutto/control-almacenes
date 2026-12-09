@@ -58,7 +58,7 @@
         <div class="tarjeta gastos"><span>Salidas (daños, consumo…)</span><strong><%= fmtCant(resumen.totales.salido) %></strong></div>
       </div>
       <div class="tabla-scroll-x">
-        <table class="tabla tabla-kardex">
+        <table data-paginar class="tabla tabla-kardex">
           <thead>
             <tr>
               <% if (sel.elegido === 'todos') { %><th>Almacén</th><% } %>
@@ -101,7 +101,7 @@
     <% } else { %>
       <p class="ayuda"><%= detalle.length %> movimiento(s)<%= detalle.length === 3000 ? ' (se muestran los 3.000 más recientes; acorta las fechas para ver el resto)' : '' %>.</p>
       <div class="tabla-scroll-x">
-        <table class="tabla tabla-kardex">
+        <table data-paginar class="tabla tabla-kardex">
           <thead>
             <tr><th>Cuándo</th><% if (sel.elegido === 'todos') { %><th>Almacén</th><% } %><th>Producto</th><th>Qué pasó</th><th>Referencia</th><th class="n">Cantidad</th><th>Quién</th></tr>
           </thead>

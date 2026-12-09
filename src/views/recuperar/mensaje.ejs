@@ -1,0 +1,11 @@
+<%- include('../partials/head', { titulo: titulo + ' — Control de almacenes' }) %>
+<div class="caja-sola">
+  <div class="login-caja">
+    <div class="icono-redondo <%= tipo === 'error' ? 'error' : 'ok' %>"><%- icono(tipo === 'error' ? 'minimos' : 'conteo') %></div>
+    <h1><%= titulo %></h1>
+    <p><%= texto %></p>
+    <% if (boton) { %><a class="btn prim grande" href="<%= boton.url %>"><%= boton.texto %></a><% } %>
+  </div>
+</div>
+</body>
+</html>

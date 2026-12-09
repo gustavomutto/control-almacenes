@@ -1,10 +1,13 @@
-<%# Las pestañas del inventario. En la barra para el rol «inventario»; dentro de la página para jefa y admin. %>
-<a href="/inventario" class="<%= activo === 'inv-existencias' ? 'activo' : '' %>">Existencias</a>
-<a href="/inventario/movimientos" class="<%= activo === 'inv-movimientos' ? 'activo' : '' %>">Movimientos</a>
-<a href="/inventario/entrada" class="<%= activo === 'inv-entrada' ? 'activo' : '' %>">Entrada</a>
-<a href="/inventario/salida" class="<%= activo === 'inv-salida' ? 'activo' : '' %>">Salida</a>
-<a href="/inventario/conteo" class="<%= activo === 'inv-conteo' ? 'activo' : '' %>">Conteo</a>
-<a href="/inventario/traslados" class="<%= activo === 'inv-traslados' ? 'activo' : '' %>">Traslados</a>
-<a href="/inventario/documentos" class="<%= activo === 'inv-documentos' ? 'activo' : '' %>">Documentos</a>
-<a href="/inventario/entregas" class="<%= activo === 'inv-entregas' ? 'activo' : '' %>">Por entregar</a>
-<a href="/inventario/minimos" class="<%= activo === 'inv-minimos' ? 'activo' : '' %>">Mínimos</a>
+<%# Las pestañas del inventario. En el menú lateral para el rol «inventario» (con íconos); dentro de la página para jefa y admin. %>
+<% const conIco = typeof conIconos !== 'undefined' && conIconos;
+   [['/inventario', 'inv-existencias', 'existencias', 'Existencias'],
+    ['/inventario/movimientos', 'inv-movimientos', 'movimiento', 'Movimientos'],
+    ['/inventario/entrada', 'inv-entrada', 'entrada', 'Entrada'],
+    ['/inventario/salida', 'inv-salida', 'salida', 'Salida'],
+    ['/inventario/conteo', 'inv-conteo', 'conteo', 'Conteo'],
+    ['/inventario/traslados', 'inv-traslados', 'traslados', 'Traslados'],
+    ['/inventario/documentos', 'inv-documentos', 'documentos', 'Documentos'],
+    ['/inventario/entregas', 'inv-entregas', 'entregas', 'Por entregar'],
+    ['/inventario/minimos', 'inv-minimos', 'minimos', 'Mínimos']].forEach(([href, clave, ico, texto]) => { %>
+<a href="<%= href %>" class="<%= activo === clave ? 'activo' : '' %>"<% if (conIco) { %> title="<%= texto %>"<% } %>><% if (conIco) { %><%- icono(ico) %><span class="t"><%= texto %></span><% } else { %><%= texto %><% } %></a>
+<% }) %>

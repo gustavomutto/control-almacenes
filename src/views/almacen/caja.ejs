@@ -157,7 +157,7 @@
       <div style="margin-top:14px"><button class="btn prim" type="submit">Agregar gasto</button></div>
     </form>
 
-    <table class="tabla" style="margin-top:20px">
+    <table data-paginar class="tabla" style="margin-top:20px">
       <thead><tr><th>Descripción</th><th>Categoría</th><th class="n">Valor</th><th></th></tr></thead>
       <tbody>
         <% resumen.gastos.forEach(g => { %>

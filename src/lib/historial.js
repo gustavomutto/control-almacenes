@@ -193,7 +193,7 @@ async function detalleProducto(pool, { desde, hasta, almacenes, nombre, agrupar 
          ${LINEAS.replace('LEFT JOIN productos p', 'LEFT JOIN usuarios u ON u.id = d.registrado_por\n  LEFT JOIN productos p')}
          ${esEste}
         ORDER BY d.fecha DESC, d.numero DESC
-        LIMIT 500`,
+        LIMIT 2000`,
       params
     ),
     // Cuánto hay hoy de este producto en cada sede.

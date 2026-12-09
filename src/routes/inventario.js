@@ -451,7 +451,7 @@ router.get('/traslados', async (req, res) => {
         [sel.ids[0]]
       )
     : { rows: [] };
-  const recientes = await listarTraslados(pool, { almacenId: sedes.map((s) => s.id), limite: 50 });
+  const recientes = await listarTraslados(pool, { almacenId: sedes.map((s) => s.id), limite: 300 });
   res.render('inventario/traslados', comun(req, sedes, {
     sel,
     destinos,

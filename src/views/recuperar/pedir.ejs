@@ -1,0 +1,21 @@
+<%- include('../partials/head', { titulo: 'Recuperar acceso — Control de almacenes' }) %>
+<div class="caja-sola">
+  <div class="login-caja">
+    <div class="icono-redondo"><%- icono('llave') %></div>
+    <h1>¿Olvidaste tu clave?</h1>
+    <p>Escribe tu usuario y cómo contactarte. Al administrador le llega la solicitud; cuando la apruebe, te pasa un link para que pongas una clave nueva. Ahí también verás tu usuario.</p>
+    <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+    <form method="post" action="/recuperar">
+      <label class="campo">Tu usuario
+        <input type="text" name="escrito" value="<%= escrito %>" maxlength="80" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus placeholder="Si no lo recuerdas, el nombre de tu almacén">
+      </label>
+      <label class="campo">Tu nombre y celular
+        <input type="text" name="contacto" value="<%= contacto %>" maxlength="120" required placeholder="Ej: Ana Pérez, 300 123 4567">
+      </label>
+      <button class="btn prim grande" type="submit">Enviar solicitud</button>
+    </form>
+    <div class="entrada-pie"><a href="/login">← Volver a entrar</a></div>
+  </div>
+</div>
+</body>
+</html>

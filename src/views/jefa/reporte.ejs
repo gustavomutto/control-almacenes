@@ -61,7 +61,7 @@
 
   <div class="panel">
     <h3>Mercancía vendida en el mes, por unidad</h3>
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Material</th><th class="n">Cantidad vendida</th></tr></thead>
       <tbody>
         <%
@@ -115,7 +115,7 @@
         <div class="tarjeta gastos"><span>Pérdida frente al costo</span><strong><%= fmt(totalDefecto.perdida) %></strong></div>
       </div>
     <% } %>
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead>
         <tr>
           <th>Día</th><th>Almacén</th><th>Factura</th><th>Producto</th><th>Defecto</th>

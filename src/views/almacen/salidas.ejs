@@ -60,7 +60,7 @@
     <h3>Salidas de los últimos 90 días</h3>
     <p class="ayuda">Si una salida quedó mal, pídele a la jefa o a inventario que la anule: la mercancía vuelve al inventario.</p>
     <div class="tabla-scroll-x">
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>N°</th><th>Cuándo</th><th>Factura</th><th>Nota</th><th class="n">Productos</th><th class="n">Unidades</th><th>Quién</th></tr></thead>
       <tbody>
         <% historial.forEach(d => { %>

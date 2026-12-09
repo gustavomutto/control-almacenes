@@ -19,7 +19,7 @@
       </form>
     </div>
     <div class="tabla-scroll-x">
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Factura</th><th>Fecha</th><th>Cliente</th><th>Falta por entregar</th><th class="n">Unidades</th><th></th></tr></thead>
       <tbody>
         <% pendientes.forEach(f => { %>
@@ -43,7 +43,7 @@
     <h2 style="margin-bottom:2px">Entregas hechas</h2>
     <p class="ayuda">Si una entrega quedó mal, pídele a la administración que la anule: ese material vuelve a quedar por entregar.</p>
     <div class="tabla-scroll-x">
-    <table class="tabla">
+    <table data-paginar class="tabla">
       <thead><tr><th>Entrega</th><th>Cuándo</th><th>Factura</th><th>Cliente</th><th>Qué se entregó</th><th>Recibió</th><th>Quién</th></tr></thead>
       <tbody>
         <% hechas.forEach(e => { %>

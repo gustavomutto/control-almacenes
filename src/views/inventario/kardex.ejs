@@ -42,12 +42,12 @@
       <a class="btn linea mini" style="margin-left:auto" href="<%= enlaceExcel %>">Descargar en Excel</a>
     </div>
     <div class="tabla-scroll-x">
-      <table class="tabla tabla-kardex">
+      <table data-paginar class="tabla tabla-kardex">
         <thead>
           <tr><th>Cuándo</th><th>Qué pasó</th><th>Referencia</th><th class="n">Entra</th><th class="n">Sale</th><th class="n">Saldo</th><th>Quién</th></tr>
         </thead>
         <tbody>
-          <tr class="saldo-fila"><td colspan="5">Saldo al empezar</td><td class="n"><b><%= fmtCant(k.saldoInicial) %></b></td><td></td></tr>
+          <tr class="saldo-fila fija"><td colspan="5">Saldo al empezar</td><td class="n"><b><%= fmtCant(k.saldoInicial) %></b></td><td></td></tr>
           <% k.lineas.forEach(m => { %>
             <tr>
               <td class="ayuda" style="margin:0;white-space:nowrap"><%= fechaHora(m.creado_en) %></td>
@@ -64,7 +64,7 @@
           <% if (k.lineas.length === 0) { %>
             <tr><td colspan="7" class="vacio">No se movió en estas fechas.</td></tr>
           <% } %>
-          <tr class="saldo-fila"><td colspan="5">Saldo al terminar</td><td class="n"><b><%= fmtCant(k.saldoFinal) %></b></td><td></td></tr>
+          <tr class="saldo-fila fija"><td colspan="5">Saldo al terminar</td><td class="n"><b><%= fmtCant(k.saldoFinal) %></b></td><td></td></tr>
         </tbody>
       </table>
     </div>

@@ -1725,7 +1725,7 @@ router.get('/bodega/traslados', conBodega, async (req, res) => {
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [req.bodega.id]
     ),
-    listarTraslados(pool, { almacenId: req.bodega.id, limite: 60 }),
+    listarTraslados(pool, { almacenId: req.bodega.id, limite: 300 }),
   ]);
 
   res.render('almacen/bodega_traslados', {
@@ -1828,7 +1828,7 @@ router.get('/traslados', async (req, res) => {
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [almacenId]
     ),
-    listarTraslados(pool, { almacenId, limite: 60 }),
+    listarTraslados(pool, { almacenId, limite: 300 }),
   ]);
 
   const proximo = await pool.query('SELECT COALESCE(MAX(numero),0) + 1 AS n FROM traslados WHERE origen_id = $1', [
@@ -1942,7 +1942,7 @@ router.get('/entregas', async (req, res) => {
   const [almacen, pendientes, hechas] = await Promise.all([
     cargarAlmacen(almacenId),
     ver === 'pendientes' ? entregas.facturasPendientes(pool, { almacenId, buscar: q }) : [],
-    ver === 'hechas' ? entregas.listarEntregas(pool, { almacenIds: [almacenId], limite: 200 }) : [],
+    ver === 'hechas' ? entregas.listarEntregas(pool, { almacenIds: [almacenId], limite: 500 }) : [],
   ]);
   res.render('almacen/entregas', {
     almacen,
