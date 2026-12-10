@@ -1,0 +1,117 @@
+<%- include('../partials/head', { titulo: 'Anulaciones' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+
+  <div class="panel">
+    <h2>Anulaciones por aprobar</h2>
+    <p class="ayuda">La caja anula sola las facturas del día. Las de días anteriores llegan aquí: al aprobar, la factura se anula y el inventario se devuelve.</p>
+    <div class="tabla-scroll-x">
+    <table class="tabla">
+      <thead><tr><th>Pedida</th><th>Almacén</th><th>Factura</th><th>Del día</th><th class="n">Total</th><th>Quién pidió</th><th>Motivo</th><th></th></tr></thead>
+      <tbody>
+        <% pendientes.forEach(s => { %>
+          <tr>
+            <td style="white-space:nowrap"><%= fechaHora(s.creado_en) %></td>
+            <td><span class="chip almacen"><%= s.almacen %></span></td>
+            <td>N° <%= s.numero %><% if (s.cliente) { %><br><small class="ayuda" style="margin:0"><%= s.cliente %></small><% } %></td>
+            <td><%= fechaCorta(s.fecha) %></td>
+            <td class="n"><%= fmt(s.total) %></td>
+            <td><%= s.solicito || '—' %></td>
+            <td><%= s.motivo %></td>
+            <td>
+              <div class="acciones-sol">
+                <form method="post" action="/jefa/anulaciones/<%= s.id %>/aprobar" onsubmit="return confirm('¿Anular la factura N° <%= s.numero %>? El inventario se devuelve.')">
+                  <button class="btn peligro mini" type="submit">Anular</button>
+                </form>
+                <form method="post" action="/jefa/anulaciones/<%= s.id %>/rechazar">
+                  <input type="hidden" name="respuesta">
+                  <button class="btn linea mini" type="submit" onclick="this.form.respuesta.value = prompt('¿Por qué no se anula? (opcional)') || ''">Rechazar</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        <% }) %>
+        <% if (pendientes.length === 0) { %><tr><td colspan="8" class="vacio">No hay anulaciones esperando.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Facturas anuladas</h2>
+    <form method="get" action="/jefa/anulaciones" class="filtro-fechas">
+      <label class="campo">Desde <input type="date" name="desde" value="<%= desde %>" max="<%= hoy %>"></label>
+      <label class="campo">Hasta <input type="date" name="hasta" value="<%= hasta %>" max="<%= hoy %>"></label>
+      <label class="campo">Almacén
+        <select name="almacen">
+          <option value="">Todos</option>
+          <% almacenes.forEach(a => { %><option value="<%= a.id %>" <%= String(a.id) === String(almacenFiltro) ? 'selected' : '' %>><%= a.nombre %></option><% }) %>
+        </select>
+      </label>
+      <button class="btn prim" type="submit">Ver</button>
+    </form>
+    <div class="atajos-fechas">
+      <% atajos.forEach(a => { %>
+        <a class="atajo<%= a.desde === desde && a.hasta === hasta ? ' activo' : '' %>" href="/jefa/anulaciones?desde=<%= a.desde %>&hasta=<%= a.hasta %>&almacen=<%= almacenFiltro %>"><%= a.nombre %></a>
+      <% }) %>
+    </div>
+    <div class="tarjetas" style="margin-top:14px">
+      <div class="tarjeta gastos"><span>Facturas anuladas</span><strong><%= hist.filas.length %></strong></div>
+      <div class="tarjeta gastos"><span>Valor anulado</span><strong><%= fmt(hist.filas.reduce((t, f) => t + Number(f.total), 0)) %></strong></div>
+    </div>
+    <% if (hist.porCaja.length) { %>
+      <h3>Por caja</h3>
+      <table class="tabla" style="margin-bottom:18px">
+        <thead><tr><th>Almacén · quién vendió</th><th class="n">Anuladas</th><th class="n">Valor</th></tr></thead>
+        <tbody>
+          <% hist.porCaja.forEach(c => { %><tr><td><%= c.caja %></td><td class="n"><%= c.cantidad %></td><td class="n"><%= fmt(c.total) %></td></tr><% }) %>
+        </tbody>
+      </table>
+    <% } %>
+    <div class="tabla-scroll-x">
+    <table data-paginar class="tabla">
+      <thead><tr><th>Día</th><th>Almacén</th><th>Factura</th><th class="n">Total</th><th>Vendió</th><th>Anuló</th><th>Cuándo</th><th>Motivo</th></tr></thead>
+      <tbody>
+        <% hist.filas.forEach(f => { %>
+          <tr>
+            <td><%= fechaCorta(f.fecha) %></td>
+            <td><%= f.almacen %></td>
+            <td>N° <%= f.numero %><% if (f.cliente) { %><br><small class="ayuda" style="margin:0"><%= f.cliente %></small><% } %></td>
+            <td class="n"><%= fmt(f.total) %></td>
+            <td><%= f.vendio || '—' %></td>
+            <td><%= f.anulo || '—' %></td>
+            <td style="white-space:nowrap"><%= f.anulada_en ? fechaHora(f.anulada_en) : '—' %></td>
+            <td><%= f.anulada_motivo || 'Sin motivo (anulada antes de pedirlo)' %></td>
+          </tr>
+        <% }) %>
+        <% if (hist.filas.length === 0) { %><tr><td colspan="8" class="vacio">No hay facturas anuladas en esas fechas.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <% if (decididas.length) { %>
+  <div class="panel">
+    <h3>Solicitudes ya decididas</h3>
+    <table data-paginar class="tabla">
+      <thead><tr><th>Pedida</th><th>Almacén</th><th>Factura</th><th>Motivo</th><th>Decisión</th><th>Quién decidió</th></tr></thead>
+      <tbody>
+        <% decididas.forEach(s => { %>
+          <tr>
+            <td style="white-space:nowrap"><%= fechaHora(s.creado_en) %></td>
+            <td><%= s.almacen %></td>
+            <td>N° <%= s.numero %></td>
+            <td><%= s.motivo %></td>
+            <td><span class="estado-sol <%= s.estado === 'aprobada' ? 'usada' : 'rechazada' %>"><%= s.estado === 'aprobada' ? 'Anulada' : 'Rechazada' %></span><% if (s.respuesta) { %><br><small class="ayuda" style="margin:0"><%= s.respuesta %></small><% } %></td>
+            <td><%= s.decidio || '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% } %>
+</main>
+</body>
+</html>

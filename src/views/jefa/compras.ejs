@@ -1,0 +1,79 @@
+<%- include('../partials/head', { titulo: 'Compras' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <% if (pendientes) { %>
+    <div class="aviso-caja"><b><%= pendientes %> compra(s) con costos pendientes.</b> Mientras no tengan costo, el costo promedio de esos productos no se actualiza.
+      <a href="/jefa/compras?estado=pendientes">Ver cuáles</a></div>
+  <% } %>
+  <div class="panel">
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <h2 style="margin:0">Compras a proveedores</h2>
+      <a class="btn prim mini" style="margin-left:auto" href="/inventario/entrada">+ Registrar compra</a>
+      <a class="btn linea mini" href="/jefa/proveedores">Proveedores</a>
+    </div>
+    <form method="get" action="/jefa/compras" class="filtro-fechas">
+      <label class="campo">Desde <input type="date" name="desde" value="<%= desde %>" max="<%= hoy %>"></label>
+      <label class="campo">Hasta <input type="date" name="hasta" value="<%= hasta %>" max="<%= hoy %>"></label>
+      <label class="campo">Proveedor
+        <select name="proveedor"><option value="">Todos</option>
+          <% proveedores.forEach(p => { %><option value="<%= p.id %>" <%= String(p.id) === String(proveedorId) ? 'selected' : '' %>><%= p.nombre %></option><% }) %>
+        </select>
+      </label>
+      <label class="campo">Almacén
+        <select name="almacen"><option value="">Todos</option>
+          <% almacenes.forEach(a => { %><option value="<%= a.id %>" <%= String(a.id) === String(almacenId) ? 'selected' : '' %>><%= a.nombre %></option><% }) %>
+        </select>
+      </label>
+      <label class="campo">Costos
+        <select name="estado"><option value="">Todas</option><option value="pendientes" <%= estado === 'pendientes' ? 'selected' : '' %>>Pendientes de costo</option></select>
+      </label>
+      <button class="btn prim" type="submit">Ver</button>
+    </form>
+    <div class="atajos-fechas">
+      <% atajos.forEach(a => { %>
+        <a class="atajo<%= a.desde === desde && a.hasta === hasta ? ' activo' : '' %>" href="/jefa/compras?desde=<%= a.desde %>&hasta=<%= a.hasta %>&proveedor=<%= proveedorId %>&almacen=<%= almacenId %>"><%= a.nombre %></a>
+      <% }) %>
+    </div>
+
+    <h3 style="margin-top:18px">Compras por proveedor</h3>
+    <table class="tabla" style="margin-bottom:20px">
+      <thead><tr><th>Proveedor</th><th class="n">Compras</th><th class="n">Unidades</th><th class="n">Total con costo</th><th class="n">Sin costo aún</th></tr></thead>
+      <tbody>
+        <% porProveedor.forEach(p => { %>
+          <tr><td><b><%= p.proveedor %></b></td><td class="n"><%= p.compras %></td><td class="n"><%= fmtCant(p.unidades) %></td><td class="n"><%= fmt(p.total) %></td><td class="n"><%= p.pendientes || '—' %></td></tr>
+        <% }) %>
+        <% if (porProveedor.length === 0) { %><tr><td colspan="5" class="vacio">No hay compras en esas fechas.</td></tr><% } %>
+      </tbody>
+      <% if (porProveedor.length > 1) { %>
+        <tfoot><tr><td>Total</td><td class="n"><%= porProveedor.reduce((t, p) => t + p.compras, 0) %></td><td class="n"><%= fmtCant(porProveedor.reduce((t, p) => t + p.unidades, 0)) %></td><td class="n"><%= fmt(porProveedor.reduce((t, p) => t + p.total, 0)) %></td><td class="n"><%= porProveedor.reduce((t, p) => t + p.pendientes, 0) || '—' %></td></tr></tfoot>
+      <% } %>
+    </table>
+
+    <h3>Detalle</h3>
+    <div class="tabla-scroll-x">
+    <table data-paginar class="tabla">
+      <thead><tr><th>Recibida</th><th>Almacén</th><th>Entrada</th><th>Proveedor</th><th>Factura</th><th class="n">Unidades</th><th class="n">Total</th><th>Costos</th><th></th></tr></thead>
+      <tbody>
+        <% lista.forEach(c => { %>
+          <tr class="<%= c.anulado ? 'anulada' : '' %>">
+            <td style="white-space:nowrap"><%= fechaHora(c.creado_en) %></td>
+            <td><%= c.almacen %></td>
+            <td>N° <%= c.numero %><br><small class="ayuda" style="margin:0"><%= c.recibio || '' %></small></td>
+            <td><%= c.proveedor || '—' %></td>
+            <td><%= c.factura_proveedor || '—' %><% if (c.fecha_factura) { %><br><small class="ayuda" style="margin:0"><%= fechaCorta(c.fecha_factura) %></small><% } %></td>
+            <td class="n"><%= fmtCant(c.unidades) %></td>
+            <td class="n"><%= c.costos_completos ? fmt(c.costo_total) : '—' %></td>
+            <td><span class="estado-sol <%= c.anulado ? 'rechazada' : c.costos_completos ? 'usada' : 'pendiente' %>"><%= c.anulado ? 'Anulada' : c.costos_completos ? 'Completos' : 'Pendientes' %></span></td>
+            <td><a class="btn <%= !c.costos_completos && !c.anulado ? 'prim' : 'linea' %> mini" href="/jefa/compras/<%= c.id %>"><%= !c.costos_completos && !c.anulado ? 'Poner costos' : 'Ver' %></a></td>
+          </tr>
+        <% }) %>
+        <% if (lista.length === 0) { %><tr><td colspan="9" class="vacio">No hay compras con ese filtro.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</main>
+</body>
+</html>

@@ -106,10 +106,12 @@
 .fx-mensaje{margin:0;font-size:.88em;color:#333;text-align:right;line-height:1.4}
 .fx-nota{font-size:.88em;color:#333;padding-top:.5em}
 
-/* La vista previa de la hoja carta se muestra encogida, para que quepa al lado de la venta. */
+/* La vista previa de la hoja carta ocupa todo el ancho de su columna: la escala (--esc) la
+   calcula pos.js según el espacio que haya. Clic en ella para verla a tamaño real. */
 .papel-carta{--esc:.62;--alto:140mm;padding:0;position:relative;overflow:hidden;max-width:100%;
-  width:calc(216mm * var(--esc));height:calc(var(--alto) * var(--esc))}
+  width:100%;height:calc(var(--alto) * var(--esc));cursor:zoom-in}
+.papel-carta.ampliada{position:fixed;z-index:80;inset:0;margin:auto;width:216mm;max-width:96vw;
+  height:calc(var(--alto) * var(--esc));cursor:zoom-out;box-shadow:0 0 0 100vmax rgba(15,23,32,.55),0 10px 40px rgba(0,0,0,.35)}
 .papel-carta.papel-media{--alto:165mm}
 .papel-carta .fx{position:absolute;top:0;left:0;width:202mm;height:calc(var(--alto) - 12mm);
   padding:6mm 7mm;background:#fff;transform:scale(var(--esc));transform-origin:top left}
-@media (max-width:620px){.papel-carta{--esc:.42}}

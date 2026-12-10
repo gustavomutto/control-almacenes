@@ -1,0 +1,55 @@
+<%- include('../partials/head', { titulo: 'Bitácora' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <div class="panel">
+    <h2>Bitácora</h2>
+    <p class="ayuda">Quién cambió qué y cuándo: precios y costos, usuarios y claves, gastos, anulaciones y correcciones de facturas, almacenes. Nadie la puede borrar ni editar.</p>
+    <form method="get" action="/jefa/bitacora" class="filtro-fechas">
+      <label class="campo">Desde <input type="date" name="desde" value="<%= desde %>" max="<%= hoy %>"></label>
+      <label class="campo">Hasta <input type="date" name="hasta" value="<%= hasta %>" max="<%= hoy %>"></label>
+      <label class="campo">Qué
+        <select name="grupo">
+          <option value="">Todo</option>
+          <% Object.entries(grupos).forEach(([k, t]) => { %><option value="<%= k %>" <%= grupo === k ? 'selected' : '' %>><%= t %></option><% }) %>
+        </select>
+      </label>
+      <label class="campo">Quién
+        <select name="usuario">
+          <option value="">Todos</option>
+          <% usuarios.forEach(u => { %><option value="<%= u.id %>" <%= String(u.id) === String(usuarioId) ? 'selected' : '' %>><%= u.nombre %> (<%= u.usuario %>)</option><% }) %>
+        </select>
+      </label>
+      <label class="campo">Almacén
+        <select name="almacen">
+          <option value="">Todos</option>
+          <% almacenes.forEach(a => { %><option value="<%= a.id %>" <%= String(a.id) === String(almacenId) ? 'selected' : '' %>><%= a.nombre %></option><% }) %>
+        </select>
+      </label>
+      <button class="btn prim" type="submit">Ver</button>
+    </form>
+    <div class="atajos-fechas">
+      <% atajos.forEach(a => { %>
+        <a class="atajo<%= a.desde === desde && a.hasta === hasta ? ' activo' : '' %>" href="/jefa/bitacora?desde=<%= a.desde %>&hasta=<%= a.hasta %>&grupo=<%= grupo %>&usuario=<%= usuarioId %>&almacen=<%= almacenId %>"><%= a.nombre %></a>
+      <% }) %>
+    </div>
+    <div class="tabla-scroll-x" style="margin-top:12px">
+    <table data-paginar class="tabla tabla-bitacora">
+      <thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>De qué</th><th>Detalle</th></tr></thead>
+      <tbody>
+        <% filas.forEach(f => { %>
+          <tr>
+            <td style="white-space:nowrap"><%= fechaHora(f.creado_en) %></td>
+            <td><%= f.quien || 'El sistema' %></td>
+            <td><span class="chip almacen"><%= f.que %></span></td>
+            <td><b><%= f.etiqueta || '—' %></b><% if (f.almacen) { %><br><small class="ayuda" style="margin:0"><%= f.almacen %></small><% } %></td>
+            <td><%= f.detalle %></td>
+          </tr>
+        <% }) %>
+        <% if (filas.length === 0) { %><tr><td colspan="5" class="vacio">No hay cambios con ese filtro.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</main>
+</body>
+</html>

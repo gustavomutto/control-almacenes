@@ -33,18 +33,30 @@
       <div class="tk-cuadre">
         <span class="tk-grande">VENTA TOTAL</span><span class="r tk-grande"><%= fmt(resumen.total) %></span>
         <% resumen.metodos.forEach(m => { %>
-          <span class="ind"><%= m.metodo %></span><span class="r"><%= fmt(m.valor) %></span>
+          <span class="ind"><%= m.metodo %><%= m.credito ? ' (fiado)' : '' %></span><span class="r"><%= fmt(m.valor) %></span>
         <% }) %>
+        <% if (resumen.abonos && resumen.abonos.length) { %>
+          <i class="tk-sep"></i>
+          <span>ABONOS DE CLIENTES</span><span></span>
+          <% resumen.abonos.forEach(a => { %>
+            <span class="ind suave"><%= a.cliente %> (<%= a.metodo %>)</span><span class="r suave"><%= fmt(a.valor) %></span>
+          <% }) %>
+          <span>TOTAL ABONOS</span><span class="r"><%= fmt(resumen.totalAbonos) %></span>
+        <% } %>
+        <% if (resumen.devueltoEfectivo) { %>
+          <i class="tk-sep"></i>
+          <span>DEVOLUCIONES EN EFECTIVO</span><span class="r">- <%= fmt(resumen.devueltoEfectivo) %></span>
+        <% } %>
         <i class="tk-sep"></i>
         <span>GASTOS</span><span></span>
-        <% if (resumen.gastos.length === 0) { %>
+        <% const gastosVigentes = resumen.gastos.filter(g => !g.anulado); %><% if (gastosVigentes.length === 0) { %>
           <span class="ind suave">Sin gastos</span><span></span>
-        <% } else { resumen.gastos.forEach(g => { %>
+        <% } else { gastosVigentes.forEach(g => { %>
           <span class="ind suave"><%= g.concepto %></span><span class="r suave"><%= fmt(g.valor) %></span>
         <% }) } %>
         <span>TOTAL GASTOS</span><span class="r"><%= fmt(resumen.totalGastos) %></span>
         <i class="tk-sep"></i>
-        <span class="ind suave">Efectivo</span><span class="r suave"><%= fmt(resumen.efectivo) %></span>
+        <span class="ind suave">Efectivo<%= resumen.efectivoAbonos ? ' (con abonos)' : '' %><%= resumen.devueltoEfectivo ? ' (menos devoluciones)' : '' %></span><span class="r suave"><%= fmt(resumen.efectivo) %></span>
         <span class="ind suave">Menos gastos</span><span class="r suave"><%= resumen.totalGastos ? '- ' + fmt(resumen.totalGastos) : fmt(0) %></span>
         <span class="tk-grande">EFECTIVO A ENTREGAR</span><span class="r tk-grande"><%= fmt(resumen.entregar) %></span>
       </div>

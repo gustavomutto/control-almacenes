@@ -1,0 +1,32 @@
+<%- include('partials/head', { titulo: 'Recibir traslado N° ' + traslado.numero }) %>
+<%- include('partials/barra', { usuario, activo }) %>
+<main>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <p style="margin:0 0 10px"><a href="<%= volver %>">← Traslados</a></p>
+  <div class="panel">
+    <h2>Recibir traslado N° <%= traslado.numero %></h2>
+    <p class="ayuda">De <b><%= traslado.origen_nombre %></b> para <b><%= traslado.destino_nombre %></b>, despachado el <%= fechaCorta(traslado.fecha) %><%= traslado.responsable ? ' · lo lleva ' + traslado.responsable : '' %>.
+      Cuenta lo que llegó y escríbelo. Si llegó todo, solo confirma. Lo que falte queda anotado como diferencia.</p>
+    <form method="post" action="<%= accion %>">
+      <input type="hidden" name="volver" value="<%= volver %>">
+      <div class="tabla-scroll-x">
+      <table class="tabla">
+        <thead><tr><th>Producto</th><th class="n">Enviado</th><th class="n">Llegó</th></tr></thead>
+        <tbody>
+          <% items.forEach(i => { %>
+            <tr>
+              <td><%= i.descripcion %> <small class="ayuda" style="margin:0"><%= i.unidad %></small></td>
+              <td class="n"><%= fmtCant(i.cantidad) %></td>
+              <td class="n"><input class="in n recibido" name="recibido_<%= i.id %>" type="number" min="0" max="<%= Number(i.cantidad) %>" step="any" value="<%= Number(i.cantidad) %>" required style="width:110px"></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+      </div>
+      <label class="campo" style="margin-top:14px;max-width:560px">Nota (opcional) <input name="nota" maxlength="300" placeholder="Ej: dos láminas llegaron partidas"></label>
+      <div style="margin-top:14px"><button class="btn prim" type="submit">Confirmar lo que llegó</button></div>
+    </form>
+  </div>
+</main>
+</body>
+</html>

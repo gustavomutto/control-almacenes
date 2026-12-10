@@ -1,5 +1,6 @@
 <%- include('../partials/inv_cabecera', { titulo: 'Traslados', activo }) %>
 <main>
+  <%- include('../partials/por_recibir', { porRecibir, base: '/inventario/traslados' }) %>
   <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
   <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
 
@@ -25,7 +26,7 @@
         <% recientes.forEach(t => { %>
           <tr class="<%= t.anulado ? 'anulada' : '' %>">
             <td><%= fechaISO(t.fecha) %></td>
-            <td><%= t.numero %><%= t.anulado ? ' (anulado)' : '' %></td>
+            <td><%= t.numero %> <%- t.anulado ? '' : chipTraslado(t) %><%= t.anulado ? ' (anulado)' : '' %></td>
             <td><%= t.origen_nombre %></td>
             <td><%= t.destino_nombre %></td>
             <td><%= t.registrado_nombre || '—' %></td>

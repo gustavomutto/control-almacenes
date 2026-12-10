@@ -1,0 +1,45 @@
+<%- include('../partials/head', { titulo: 'Proveedores' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <div class="panel">
+    <h2>Proveedores</h2>
+    <p class="ayuda">A quién se le compra. También se pueden crear al registrar una compra, escribiendo el nombre.</p>
+    <form method="post" action="/jefa/proveedores" class="rejilla tres" style="margin-bottom:18px">
+      <label class="campo">Nombre <input name="nombre" required maxlength="120"></label>
+      <label class="campo">NIT <input name="nit" maxlength="30"></label>
+      <label class="campo">Teléfono <input name="telefono" maxlength="40"></label>
+      <label class="campo">Contacto <input name="contacto" maxlength="80"></label>
+      <label class="campo" style="grid-column:span 2">Nota <input name="nota" maxlength="300"></label>
+      <div><button class="btn prim" type="submit">Agregar proveedor</button></div>
+    </form>
+    <div class="tabla-scroll-x">
+    <table data-paginar class="tabla">
+      <thead><tr><th style="padding:0"><div class="fila-proveedor encabezado"><span>Nombre</span><span>NIT</span><span>Teléfono</span><span>Contacto</span><span class="n">Compras</span><span>Última</span><span>Estado</span><span></span></div></th></tr></thead>
+      <tbody>
+        <% proveedores.forEach(p => { %>
+          <tr class="<%= p.activo ? '' : 'anulada' %>">
+            <td colspan="7" style="padding:0">
+              <form method="post" action="/jefa/proveedores/<%= p.id %>" class="fila-proveedor">
+                <input class="in" name="nombre" value="<%= p.nombre %>" required maxlength="120">
+                <input class="in" name="nit" value="<%= p.nit || '' %>" maxlength="30" placeholder="NIT">
+                <input class="in" name="telefono" value="<%= p.telefono || '' %>" maxlength="40" placeholder="Teléfono">
+                <input class="in" name="contacto" value="<%= p.contacto || '' %>" maxlength="80" placeholder="Contacto">
+                <input type="hidden" name="nota" value="<%= p.nota || '' %>">
+                <span class="n"><a href="/jefa/compras?proveedor=<%= p.id %>&desde=2000-01-01"><%= p.compras %></a></span>
+                <span><%= p.ultima ? fechaHora(p.ultima) : '—' %></span>
+                <select name="activo"><option value="1" <%= p.activo ? 'selected' : '' %>>Activo</option><option value="0" <%= p.activo ? '' : 'selected' %>>Inactivo</option></select>
+                <button class="btn linea mini" type="submit">Guardar</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+        <% if (proveedores.length === 0) { %><tr><td colspan="7" class="vacio">Todavía no hay proveedores.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</main>
+</body>
+</html>

@@ -20,6 +20,7 @@
   const cuerpo = tabla.querySelector('tbody');
   const buscador = $('#buscarProducto');
   const verQuitados = $('#verQuitados');
+  const filtroCategoria = $('#filtroCategoria');
   const conteo = $('#conteoCatalogo');
   const aviso = $('#avisoCatalogo');
   const formNuevo = $('#formProducto');
@@ -40,8 +41,9 @@
     const partes = plano(buscador ? buscador.value : '').split(/\s+/).filter(Boolean);
     return items.filter((p) => {
       if (!p.activo && !(verQuitados && verQuitados.checked)) return false;
+      if (filtroCategoria && filtroCategoria.value && (p.categoria || '') !== (filtroCategoria.value === '—' ? '' : filtroCategoria.value)) return false;
       if (partes.length === 0) return true;
-      const texto = plano(p.nombre + ' ' + p.unidad);
+      const texto = plano(p.nombre + ' ' + p.unidad + ' ' + (p.categoria || ''));
       return partes.every((t) => texto.indexOf(t) !== -1);
     });
   }
@@ -50,6 +52,7 @@
   function celdaEntrada(p) {
     if (!p.activo) return '<td class="n">—</td>';
     if (!p.controla_stock) return '<td class="n">—</td>';
+    if (C.entradaUrl) return '<td class="n"><a class="btn linea mini" href="' + C.entradaUrl + '">Registrar entrada</a></td>';
     return (
       '<td class="n"><div class="fila-entrada">' +
       '<input class="in n" style="width:90px" type="number" step="0.01" placeholder="+ cant." data-campo="cantidad">' +
@@ -65,10 +68,20 @@
     html += '<td>' + esc(p.nombre) + (p.activo ? '' : ' <small class="etiqueta">quitado</small>') + '</td>';
     html += '<td>' + esc(p.unidad) + '</td>';
     if (C.conPrecio) html += '<td class="n">' + fmt(p.precio_venta) + '</td>';
-    html += '<td class="n">' + (p.controla_stock ? nfCant.format(p.existencias) : '—') + '</td>';
+    html +=
+      '<td class="n">' +
+      (p.controla_stock ? nfCant.format(p.existencias) : '—') +
+      (p.por_entregar ? '<br><small class="ayuda" style="margin:0">+ ' + nfCant.format(p.por_entregar) + ' por entregar</small>' : '') +
+      (p.controla_stock && p.minimo > 0
+        ? '<br><small class="' + (Number(p.existencias) <= p.minimo ? 'falta' : 'ayuda') + '" style="margin:0">mín. ' +
+          nfCant.format(p.minimo) + (Number(p.existencias) <= p.minimo ? ' ⚠' : '') + '</small>'
+        : '') +
+      '</td>';
     html += celdaEntrada(p);
     html += '<td class="n acciones">';
-    if (p.activo) {
+    if (C.soloEntradas) {
+      // Catálogo general: el nombre y el precio los maneja la administración.
+    } else if (p.activo) {
       html += '<button class="btn linea mini" type="button" data-accion="editar">Editar</button> ';
       html += '<button class="btn peligro mini" type="button" data-accion="quitar">Quitar</button>';
     } else {
@@ -328,6 +341,7 @@
     });
   }
   if (verQuitados) verQuitados.addEventListener('change', pintar);
+  if (filtroCategoria) filtroCategoria.addEventListener('change', pintar);
 
   pintar();
 })();

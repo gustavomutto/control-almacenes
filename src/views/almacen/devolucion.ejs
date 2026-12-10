@@ -1,0 +1,56 @@
+<%- include('../partials/head', { titulo: 'Devolución — factura ' + doc.numero }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <p style="margin:0 0 10px"><a href="/almacen/documentos?fecha=<%= fechaISO(doc.fecha) %>">← Facturas</a></p>
+  <div class="panel">
+    <h2>Devolución de la factura N° <%= doc.numero %></h2>
+    <p class="ayuda">Del <%= fechaCorta(doc.fecha) %><%= doc.cliente ? ' · ' + doc.cliente : '' %> · total <%= fmt(doc.total) %>.
+      Escribe cuánto devuelve el cliente de cada producto. Lo que viene dañado márcalo: no vuelve al inventario.</p>
+    <form method="post" action="/almacen/documentos/<%= doc.id %>/devolucion" id="formDev">
+      <div class="tabla-scroll-x">
+      <table class="tabla">
+        <thead><tr><th>Producto</th><th class="n">Vendido</th><th class="n">Ya devuelto</th><th class="n">Valor c/u</th><th class="n">Devuelve</th><th>¿Dañado?</th></tr></thead>
+        <tbody>
+          <% items.forEach(i => { %>
+            <% const max = Math.max(0, i.disponible - Number(i.pendiente || 0)); %>
+            <tr>
+              <td><%= i.descripcion %><%= i.color ? ' · ' + i.color : '' %><% if (Number(i.pendiente) > 0) { %><br><small class="ayuda" style="margin:0">Faltan <%= fmtCant(i.pendiente) %> por entregar</small><% } %></td>
+              <td class="n"><%= fmtCant(i.cantidad) %></td>
+              <td class="n"><%= i.devuelto ? fmtCant(i.devuelto) : '—' %></td>
+              <td class="n"><%= fmt(i.valorUnit) %></td>
+              <td class="n"><input class="in n cant-dev" name="cant_<%= i.id %>" type="number" min="0" max="<%= max %>" step="any" placeholder="0" data-valor="<%= i.valorUnit %>" style="width:100px" <%= max <= 0 ? 'disabled' : '' %>></td>
+              <td><label class="check" style="padding:0"><input type="checkbox" name="danado_<%= i.id %>" value="1"> dañado</label></td>
+            </tr>
+          <% }) %>
+        </tbody>
+        <tfoot><tr><td colspan="4">Se le devuelve</td><td class="n" id="totalDev">$ 0</td><td></td></tr></tfoot>
+      </table>
+      </div>
+      <div class="rejilla" style="margin-top:14px;max-width:720px">
+        <label class="campo">Cómo se le devuelve
+          <select name="metodo" required>
+            <% metodos.forEach(m => { %><option value="<%= m %>"><%= metodoTexto[m] %></option><% }) %>
+          </select>
+        </label>
+        <label class="campo">Motivo <input name="motivo" required minlength="3" maxlength="300" placeholder="Ej: no le sirvió la medida"></label>
+      </div>
+      <p class="ayuda" style="margin-top:8px">El dinero en efectivo sale de la caja de hoy y se resta del efectivo a entregar.</p>
+      <button class="btn prim" type="submit">Registrar devolución</button>
+    </form>
+  </div>
+</main>
+<script>
+  (function () {
+    const nf = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+    const campos = document.querySelectorAll('.cant-dev');
+    const sumar = () => {
+      let t = 0;
+      campos.forEach((c) => (t += (Number(c.value) || 0) * Number(c.dataset.valor)));
+      document.getElementById('totalDev').textContent = '$ ' + nf.format(Math.round(t));
+    };
+    campos.forEach((c) => c.addEventListener('input', sumar));
+  })();
+</script>
+</body>
+</html>

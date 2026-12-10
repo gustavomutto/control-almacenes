@@ -1,0 +1,23 @@
+<%# Traslados que vienen en camino a este almacén: hay que contarlos y confirmarlos. %>
+<% if (porRecibir && porRecibir.length) { %>
+  <div class="panel aviso-recibir">
+    <h3 style="margin:0 0 6px">Por recibir (<%= porRecibir.length %>)</h3>
+    <p class="ayuda" style="margin:0 0 10px">Mercancía que te enviaron. Cuando llegue, cuéntala y confírmala: hasta entonces no suma a tu inventario.</p>
+    <table class="tabla">
+      <thead><tr><th>N°</th><th>Despachado</th><th>De</th><th>Para</th><th class="n">Productos</th><th class="n">Unidades</th><th></th></tr></thead>
+      <tbody>
+        <% porRecibir.forEach(t => { %>
+          <tr>
+            <td><%= t.numero %></td>
+            <td><%= fechaCorta(t.fecha) %></td>
+            <td><%= t.origen_nombre %></td>
+            <td><%= t.destino_nombre %></td>
+            <td class="n"><%= t.lineas %></td>
+            <td class="n"><%= fmtCant(t.unidades) %></td>
+            <td class="n"><a class="btn prim mini" href="<%= base %>/<%= t.id %>/recibir">Recibir</a></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+<% } %>

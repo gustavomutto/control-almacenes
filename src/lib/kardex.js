@@ -8,6 +8,7 @@
    Aquí no hay dinero: ni precios, ni costos, ni totales. Lo usa el rol «inventario». */
 
 const XLSX = require('xlsx');
+const { pendientePorProducto } = require('./entregas');
 
 const ZONA = process.env.ZONA_HORARIA || 'America/Bogota';
 const DIA = `(m.creado_en AT TIME ZONE '${ZONA}')::date`;
@@ -26,6 +27,7 @@ const MOTIVOS = {
 };
 
 const NOMBRE_DOC = { entrada: 'Entrada', salida: 'Salida', conteo: 'Conteo' };
+const MOTIVO_COMPRA = 'Compra a proveedor';
 
 // Salida que hace el propio almacén: mercancía de una factura que se cobró antes y hoy se
 // entrega. Siempre lleva la factura de referencia (número y fecha) escrita a mano.
@@ -44,7 +46,7 @@ function textoFactura(numero, fecha) {
 
 // ---------------------------------------------------------------- consultas base
 const SQL_MOVIMIENTO = `
-  SELECT m.id, m.producto_id, m.tipo, m.cantidad::float8 AS cantidad, m.nota, m.creado_en,
+  SELECT m.id, m.producto_id, m.tipo, m.cantidad::float8 AS cantidad, m.nota, m.creado_en, m.costo_unit::float8 AS costo_unit,
          ${DIA} AS dia,
          p.nombre AS producto, p.unidad, p.almacen_id, a.nombre AS almacen,
          u.nombre AS quien,
@@ -74,6 +76,8 @@ function describir(m) {
         que: /corregida/i.test(nota) ? 'Factura corregida (vuelve)' : 'Factura anulada (vuelve)',
         ref: m.factura_numero ? `Factura N° ${m.factura_numero}` : nota,
       };
+    case 'devolucion':
+      return { clase: 'devolucion', que: 'Devolución de cliente', ref: m.factura_numero ? `Factura N° ${m.factura_numero} · ${nota}` : nota };
     case 'traslado':
       if (/anulado/i.test(nota)) {
         return { clase: 'traslado', que: 'Traslado anulado', ref: m.traslado_numero ? `Traslado N° ${m.traslado_numero}` : nota };
@@ -108,10 +112,51 @@ function conTexto(filas) {
   return filas.map((m) => ({ ...m, ...describir(m) }));
 }
 
+// Mínimo efectivo de un producto: el propio del almacén o, si no tiene, el general del catálogo.
+// (Las consultas que lo usan unen `catalogo c ON c.id = p.catalogo_id`.)
+const MINIMO = 'COALESCE(p.stock_minimo, c.stock_minimo)';
+// Lo vendido que falta por entregar de un producto `p` (sigue físicamente en el almacén).
+const SQL_POR_ENTREGAR = `
+  SELECT SUM(i.pendiente) AS pendiente FROM documento_items i JOIN documentos d ON d.id = i.documento_id
+   WHERE i.producto_id = p.id AND i.pendiente > 0 AND d.tipo = 'factura' AND d.anulada = false`;
+
+// Productos en o por debajo de su mínimo, por almacén (para las alertas).
+async function bajoMinimo(pool, { almacenIds, limite = 500 }) {
+  const { rows } = await pool.query(
+    `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, ${MINIMO}::float8 AS minimo,
+            a.id AS almacen_id, a.nombre AS almacen
+       FROM productos p JOIN almacenes a ON a.id = p.almacen_id LEFT JOIN catalogo c ON c.id = p.catalogo_id
+      WHERE p.almacen_id = ANY($1::int[]) AND p.activo AND p.controla_stock AND a.activo
+        AND ${MINIMO} > 0 AND p.existencias <= ${MINIMO}
+      ORDER BY a.nombre, (p.existencias / NULLIF(${MINIMO}, 0)), p.nombre
+      LIMIT ${Number(limite) || 500}`,
+    [almacenIds]
+  );
+  return rows;
+}
+
+async function conteoBajoMinimo(pool, almacenIds) {
+  const { rows } = await pool.query(
+    `SELECT p.almacen_id, a.nombre AS almacen, COUNT(*)::int AS cuantos,
+            COUNT(*) FILTER (WHERE p.existencias <= 0)::int AS agotados
+       FROM productos p JOIN almacenes a ON a.id = p.almacen_id LEFT JOIN catalogo c ON c.id = p.catalogo_id
+      WHERE ${almacenIds ? 'p.almacen_id = ANY($1::int[]) AND' : ''} p.activo AND p.controla_stock AND a.activo
+        AND ${MINIMO} > 0 AND p.existencias <= ${MINIMO}
+      GROUP BY p.almacen_id, a.nombre ORDER BY a.nombre`,
+    almacenIds ? [almacenIds] : []
+  );
+  return rows;
+}
+
 // ---------------------------------------------------------------- existencias de hoy
-async function existencias(pool, { almacenIds, buscar, filtro, conQuitados }) {
+async function existencias(pool, { almacenIds, buscar, filtro, conQuitados, categoria = '' }) {
   const params = [almacenIds];
   let cond = '';
+  if (categoria === 'sin') cond += ' AND g.id IS NULL';
+  else if (categoria) {
+    params.push(Number(categoria));
+    cond += ` AND g.id = $${params.length}`;
+  }
   if (buscar) {
     params.push('%' + buscar + '%');
     cond += ` AND p.nombre ILIKE $${params.length}`;
@@ -120,30 +165,40 @@ async function existencias(pool, { almacenIds, buscar, filtro, conQuitados }) {
   if (filtro === 'cero') cond += ' AND p.controla_stock AND p.existencias = 0';
   if (filtro === 'negativos') cond += ' AND p.controla_stock AND p.existencias < 0';
   if (filtro === 'con') cond += ' AND p.existencias > 0';
+  if (filtro === 'bajo') cond += ` AND p.controla_stock AND ${MINIMO} > 0 AND p.existencias <= ${MINIMO}`;
+  if (filtro === 'entregar') cond += ' AND pe.pendiente > 0';
 
   const { rows } = await pool.query(
     `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, p.controla_stock, p.activo,
-            a.id AS almacen_id, a.nombre AS almacen,
+            COALESCE(pe.pendiente, 0)::float8 AS por_entregar, ${MINIMO}::float8 AS minimo,
+            a.id AS almacen_id, a.nombre AS almacen, g.nombre AS categoria,
             u.creado_en AS ultimo_en, u.tipo AS ultimo_tipo, u.cantidad::float8 AS ultimo_cantidad
        FROM productos p
        JOIN almacenes a ON a.id = p.almacen_id
+       LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       LEFT JOIN categorias g ON g.id = c.categoria_id
        LEFT JOIN LATERAL (
          SELECT creado_en, tipo, cantidad FROM movimientos_inventario m
           WHERE m.producto_id = p.id ORDER BY m.creado_en DESC, m.id DESC LIMIT 1
        ) u ON true
+       LEFT JOIN LATERAL (${SQL_POR_ENTREGAR}) pe ON true
       WHERE p.almacen_id = ANY($1::int[]) ${cond}
-      ORDER BY a.nombre, p.nombre
+      ORDER BY a.nombre, g.nombre NULLS LAST, p.nombre
       LIMIT 3000`,
     params
   );
 
   const { rows: tot } = await pool.query(
     `SELECT COUNT(*)::int AS productos,
-            COUNT(*) FILTER (WHERE existencias > 0)::int AS con,
-            COUNT(*) FILTER (WHERE controla_stock AND existencias = 0)::int AS cero,
-            COUNT(*) FILTER (WHERE controla_stock AND existencias < 0)::int AS negativos,
-            COALESCE(SUM(existencias) FILTER (WHERE existencias > 0), 0)::float8 AS unidades
-       FROM productos WHERE almacen_id = ANY($1::int[]) AND activo = true`,
+            COUNT(*) FILTER (WHERE p.existencias > 0)::int AS con,
+            COUNT(*) FILTER (WHERE p.controla_stock AND p.existencias = 0)::int AS cero,
+            COUNT(*) FILTER (WHERE p.controla_stock AND p.existencias < 0)::int AS negativos,
+            COUNT(*) FILTER (WHERE p.controla_stock AND ${MINIMO} > 0 AND p.existencias <= ${MINIMO})::int AS bajo,
+            COUNT(*) FILTER (WHERE pe.pendiente > 0)::int AS entregar,
+            COALESCE(SUM(p.existencias) FILTER (WHERE p.existencias > 0), 0)::float8 AS unidades
+       FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       LEFT JOIN LATERAL (${SQL_POR_ENTREGAR}) pe ON true
+      WHERE p.almacen_id = ANY($1::int[]) AND p.activo = true`,
     [almacenIds]
   );
   return { productos: rows, totales: tot[0] };
@@ -170,7 +225,7 @@ async function resumenPorProducto(pool, { almacenIds, desde, hasta, buscar, todo
             ${enRango()} AS neto,
             ${enRango("AND m.tipo = 'entrada'")} AS entradas,
             ${enRango("AND m.tipo = 'venta'")} AS ventas,
-            ${enRango("AND m.tipo = 'anulacion'")} AS devueltas,
+            ${enRango("AND m.tipo IN ('anulacion','devolucion')")} AS devueltas,
             ${enRango("AND m.tipo = 'traslado' AND m.cantidad > 0")} AS traslados_entran,
             ${enRango("AND m.tipo = 'traslado' AND m.cantidad < 0")} AS traslados_salen,
             ${enRango("AND m.tipo = 'salida'")} AS salidas,
@@ -236,7 +291,7 @@ async function detalleMovimientos(pool, { almacenIds, desde, hasta, buscar, clas
 async function kardexProducto(pool, { productoId, desde, hasta }) {
   const { rows: prod } = await pool.query(
     `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, p.controla_stock, p.activo,
-            p.almacen_id, a.nombre AS almacen
+            p.almacen_id, a.nombre AS almacen, p.precio_costo::float8 AS costo
        FROM productos p JOIN almacenes a ON a.id = p.almacen_id WHERE p.id = $1`,
     [productoId]
   );
@@ -333,6 +388,16 @@ async function revisarFactura(client, almacenId, fac) {
       const d = rows[0];
       docId = d.id;
       const cliente = d.cliente ? ` (cliente: ${d.cliente})` : '';
+      const { rows: pend } = await client.query(
+        'SELECT COALESCE(SUM(pendiente),0)::float8 AS p FROM documento_items WHERE documento_id = $1',
+        [d.id]
+      );
+      if (!d.anulada && pend[0].p > 0) {
+        throw new Error(
+          `La factura N° ${d.numero} tiene material marcado «por entregar» en el sistema. ` +
+            'Entrégala desde Entregas → «Facturas por entregar», no por aquí.'
+        );
+      }
       if (d.anulada) {
         avisos.push(`La factura N° ${d.numero} del sistema${cliente} está ANULADA.`);
       } else {
@@ -363,7 +428,23 @@ async function revisarFactura(client, almacenId, fac) {
 }
 
 // Entrada o salida de mercancía con varias líneas. Todo o nada.
-async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas, usuarioId, factura, confirmado }) {
+// Costo promedio ponderado. Se llama DESPUÉS de sumar lo recibido a las existencias:
+// lo que hay ahora (S) incluye las q unidades que entraron a costo c; las demás venían
+// con el costo de antes (a). Si no había costo, o ya se vendió casi todo, queda c.
+async function aplicarCostoPromedio(client, productoId, q, c) {
+  const { rows } = await client.query(
+    'SELECT existencias::float8 AS s, precio_costo::float8 AS a FROM productos WHERE id = $1 FOR UPDATE',
+    [productoId]
+  );
+  if (!rows.length) return null;
+  const { s, a } = rows[0];
+  const nuevo = a > 0 && s > q ? a + (q * (c - a)) / s : c;
+  const redondo = Math.round(nuevo * 100) / 100;
+  if (redondo !== a) await client.query('UPDATE productos SET precio_costo = $1 WHERE id = $2', [redondo, productoId]);
+  return { antes: a, despues: redondo };
+}
+
+async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas, usuarioId, factura, confirmado, compra }) {
   if (!['entrada', 'salida'].includes(tipo)) throw new Error('Tipo de movimiento no válido.');
   const esEntrega = tipo === 'salida' && motivo === MOTIVO_ENTREGA;
   if (!esEntrega && !MOTIVOS[tipo].includes(motivo)) throw new Error('Escoge el motivo.');
@@ -372,14 +453,24 @@ async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas
 
   // El mismo producto dos veces en la hoja se suma en una sola línea.
   const juntas = new Map();
+  const costos = new Map();
   for (const l of lineas || []) {
     const id = Number(l.producto_id);
     const cant = Number(l.cantidad);
     if (!id) continue;
     if (!(cant > 0)) throw new Error('Todas las cantidades tienen que ser mayores que cero.');
     juntas.set(id, (juntas.get(id) || 0) + cant);
+    if (compra && l.costo_unit !== undefined && l.costo_unit !== null && l.costo_unit !== '') {
+      const c = Number(l.costo_unit);
+      if (!(c >= 0)) throw new Error('Los costos tienen que ser números mayores o iguales a cero.');
+      costos.set(id, c);
+    }
   }
   if (juntas.size === 0) throw new Error('Agrega al menos un producto.');
+  const esCompra = tipo === 'entrada' && motivo === MOTIVO_COMPRA;
+  if (esCompra && !(compra && compra.proveedorId)) throw new Error('Una compra necesita el proveedor.');
+  if (esCompra && !String(compra.factura || '').trim()) throw new Error('Escribe el número de la factura del proveedor.');
+  const conCostos = esCompra && costos.size === juntas.size;
 
   const client = await pool.connect();
   try {
@@ -432,31 +523,72 @@ async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas
     );
     const docId = doc[0].id;
     const signo = tipo === 'entrada' ? 1 : -1;
+    if (esCompra) {
+      await client.query(
+        `UPDATE inventario_docs SET proveedor_id = $2, factura_proveedor = $3, fecha_factura = $4,
+                costo_total = $5, costos_completos = $6, costos_por = $7, costos_en = CASE WHEN $6 THEN now() END
+          WHERE id = $1`,
+        [
+          docId,
+          compra.proveedorId,
+          String(compra.factura).trim().slice(0, 60),
+          /^\d{4}-\d{2}-\d{2}$/.test(String(compra.fecha || '')) ? compra.fecha : null,
+          conCostos ? [...juntas].reduce((t, [id, cant]) => t + cant * costos.get(id), 0) : null,
+          conCostos,
+          conCostos ? usuarioId : null,
+        ]
+      );
+    }
 
     for (const [id, cant] of juntas) {
       const p = productos.get(id);
+      const costo = conCostos ? costos.get(id) : null;
       await client.query(
-        `INSERT INTO inventario_doc_lineas (doc_id, producto_id, descripcion, unidad, cantidad) VALUES ($1,$2,$3,$4,$5)`,
-        [docId, id, p.nombre, p.unidad, signo * cant]
+        `INSERT INTO inventario_doc_lineas (doc_id, producto_id, descripcion, unidad, cantidad, costo_unit) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [docId, id, p.nombre, p.unidad, signo * cant, costo]
       );
       await client.query('UPDATE productos SET existencias = existencias + $1, actualizado_en = now() WHERE id = $2', [
         signo * cant,
         id,
       ]);
+      if (conCostos) await aplicarCostoPromedio(client, id, cant, costo);
       await client.query(
-        `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por, inventario_doc_id)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
+        `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por, inventario_doc_id, costo_unit)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
         [
           id,
           tipo,
           signo * cant,
-          `${NOMBRE_DOC[tipo]} N° ${numero}: ` + (fac ? `${MOTIVO_ENTREGA} · ${textoFactura(fac.numero, fac.fecha)}` : motivo),
+          `${NOMBRE_DOC[tipo]} N° ${numero}: ` +
+            (fac
+              ? `${MOTIVO_ENTREGA} · ${textoFactura(fac.numero, fac.fecha)}`
+              : esCompra
+                ? `${motivo} · ${compra.proveedorNombre || 'proveedor'} · factura ${String(compra.factura).trim()}`
+                : motivo),
           usuarioId,
           docId,
+          costo,
         ]
       );
     }
 
+    if (esCompra) {
+      await client.query(
+        `INSERT INTO bitacora (usuario_id, tipo, tabla, registro_id, almacen_id, etiqueta, cambios)
+         VALUES ($1, 'compra', 'inventario_docs', $2, $3, $4, $5)`,
+        [
+          usuarioId,
+          docId,
+          almacenId,
+          `Entrada N° ${numero}`,
+          JSON.stringify({
+            texto:
+              `${compra.proveedorNombre || 'Proveedor'}, factura ${String(compra.factura).trim()}: ${juntas.size} producto(s)` +
+              (conCostos ? `, total $ ${[...juntas].reduce((t, [id, cant]) => t + cant * costos.get(id), 0).toLocaleString('es-CO')}` : ', costos pendientes'),
+          }),
+        ]
+      );
+    }
     await client.query('COMMIT');
     return { id: docId, numero };
   } catch (err) {
@@ -491,24 +623,37 @@ async function registrarConteo(pool, { almacenId, nota, lineas, usuarioId }) {
     );
     const docId = doc[0].id;
 
+    // Lo vendido que todavía no se ha entregado sigue en el almacén: se cuenta. Por eso lo
+    // contado se compara con el FÍSICO (disponible + por entregar) y el disponible queda en
+    // contado − por entregar.
+    const porEntregar = await pendientePorProducto(client, [...contados.keys()]);
+
     let diferencias = 0;
     for (const [id, contado] of contados) {
       const p = productos.get(id);
       if (!p) throw new Error('Uno de los productos no es de este almacén.');
       if (!p.controla_stock) throw new Error(`«${p.nombre}» no lleva control de inventario.`);
-      const diferencia = contado - p.existencias;
+      const pend = porEntregar.get(id) || 0;
+      const fisico = p.existencias + pend;
+      const diferencia = Math.round((contado - fisico) * 1000) / 1000;
       await client.query(
         `INSERT INTO inventario_doc_lineas (doc_id, producto_id, descripcion, unidad, cantidad, sistema, contado)
          VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [docId, id, p.nombre, p.unidad, diferencia, p.existencias, contado]
+        [docId, id, p.nombre, p.unidad, diferencia, fisico, contado]
       );
       if (diferencia !== 0) {
         diferencias++;
-        await client.query('UPDATE productos SET existencias = $1, actualizado_en = now() WHERE id = $2', [contado, id]);
+        await client.query('UPDATE productos SET existencias = $1, actualizado_en = now() WHERE id = $2', [contado - pend, id]);
         await client.query(
           `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por, inventario_doc_id)
            VALUES ($1,'ajuste',$2,$3,$4,$5)`,
-          [id, diferencia, `Conteo N° ${numero}: sistema ${p.existencias}, contado ${contado}`, usuarioId, docId]
+          [
+            id,
+            diferencia,
+            `Conteo N° ${numero}: sistema ${fisico}${pend ? ` (con ${pend} por entregar)` : ''}, contado ${contado}`,
+            usuarioId,
+            docId,
+          ]
         );
       }
     }
@@ -698,6 +843,9 @@ function kardexExcel(k) {
 }
 
 module.exports = {
+  MINIMO,
+  bajoMinimo,
+  conteoBajoMinimo,
   MOTIVOS,
   MOTIVO_ENTREGA,
   NOMBRE_DOC,
@@ -708,6 +856,8 @@ module.exports = {
   detalleMovimientos,
   kardexProducto,
   registrarMovimiento,
+  aplicarCostoPromedio,
+  MOTIVO_COMPRA,
   registrarConteo,
   anularDocumento,
   listarDocumentos,
