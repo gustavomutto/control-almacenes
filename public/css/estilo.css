@@ -557,3 +557,20 @@ tr.bajo-minimo td{background:#FFF8E6}
 .quitar-donde{border:1px solid var(--line);border-radius:6px;padding:16px;background:#fff8f7;max-width:720px}
 .quitar-donde .check{display:flex;gap:8px;align-items:center;margin:4px 0}
 .quitar-almacenes{display:flex;flex-wrap:wrap;gap:4px 18px;padding-left:26px}
+
+/* ===================== Almacenes (fichas) ===================== */
+.fichas-almacen{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.ficha-almacen{display:block;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;box-shadow:var(--sombra);color:inherit;text-decoration:none;border-top:4px solid var(--blue);transition:transform .12s,box-shadow .12s}
+.ficha-almacen:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(22,32,42,.12)}
+.ficha-almacen.bodega{border-top-color:#94A3B8}
+.fa-cab{margin-bottom:10px}
+.fa-cab b{display:block;font-size:17px}
+.fa-cab small{color:var(--steel)}
+.fa-fila{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.fa-fila span{color:var(--steel)}
+.fa-alerta{margin-top:8px;font-size:13px;font-weight:600;color:var(--red)}
+.fa-ver{display:block;margin-top:10px;font-weight:700;color:var(--blue);font-size:13.5px}
+.ficha-columnas{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px;align-items:start}
+.ficha-columnas .panel{margin:0}
+@media (max-width:620px){.ficha-columnas{grid-template-columns:1fr}}
+.cat-codigo{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--steel);background:#F1F5F9;border-radius:4px;padding:1px 5px}

@@ -12,6 +12,7 @@ const { sugerirRepetidos, unificarProductos } = require('../lib/unificar');
 const { contarRepetidos } = require('../lib/productos');
 const catalogo = require('../lib/catalogo');
 const historial = require('../lib/historial');
+const { filtroTraslados } = historial;
 const clientes = require('../lib/clientes');
 const entregas = require('../lib/entregas');
 const kardex = require('../lib/kardex');
@@ -20,6 +21,7 @@ const anulaciones = require('../lib/anulaciones');
 const bitacora = require('../lib/bitacora');
 const compras = require('../lib/compras');
 const analisis = require('../lib/analisis');
+const fichas = require('../lib/fichas');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
 const router = express.Router();
@@ -877,13 +879,12 @@ router.post('/reparar/costos', soloAdmin, async (req, res) => {
 
 router.get('/traslados', async (req, res) => {
   const almacenFiltro = req.query.almacen || '';
-  const desde = (req.query.desde || '').trim() || null;
-  const hasta = (req.query.hasta || '').trim() || null;
-  const origen = req.query.origen || almacenFiltro || '';
+  const filtroT = filtroTraslados(req.query, hoyISO());
+  const origen = req.query.origen || '';
 
   const [almacenes, historial, productos] = await Promise.all([
     pool.query(SQL_ALMACENES),
-    listarTraslados(pool, { almacenId: almacenFiltro || null, desde, hasta, limite: 500 }),
+    listarTraslados(pool, { almacenId: almacenFiltro || null, desde: filtroT.desde, hasta: filtroT.hasta, buscar: filtroT.buscar }),
     origen
       ? pool.query(
           `SELECT id, nombre, unidad, existencias, controla_stock
@@ -897,8 +898,7 @@ router.get('/traslados', async (req, res) => {
     almacenes: almacenes.rows,
     almacenFiltro,
     origen: origen ? String(origen) : '',
-    desde: desde || '',
-    hasta: hasta || '',
+    filtroT,
     productos: productos.rows,
     historial,
     hoy: hoyISO(),
@@ -1220,6 +1220,27 @@ router.post('/anulaciones/:id(\\d+)/rechazar', async (req, res) => {
   } catch (err) {
     res.redirect('/jefa/anulaciones?error=' + encodeURIComponent(err.message));
   }
+});
+
+// ======================= ALMACENES (ficha de cada uno) =======================
+
+function diaDe(req) {
+  const hoy = hoyISO();
+  const d = String(req.query.dia || '');
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= hoy ? d : hoy;
+}
+
+router.get('/almacenes', async (req, res) => {
+  const dia = diaDe(req);
+  const { filas, total } = await fichas.lista(pool, { dia });
+  res.render('jefa/almacenes', { filas, total, dia, hoy: hoyISO(), activo: 'almacenes' });
+});
+
+router.get('/almacenes/:id(\\d+)', async (req, res) => {
+  const dia = diaDe(req);
+  const f = await fichas.ficha(pool, { almacenId: Number(req.params.id), dia });
+  if (!f) return res.status(404).render('404');
+  res.render('jefa/almacen_ficha', { ...f, hoy: hoyISO(), activo: 'almacenes' });
 });
 
 // ======================= ANÁLISIS DE INVENTARIO =======================

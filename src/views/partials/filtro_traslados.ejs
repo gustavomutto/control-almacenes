@@ -1,0 +1,23 @@
+<%#
+  Buscar en el historial de traslados: fechas, atajos, todo el historial y un texto
+  (número de hoja, producto o quién lo llevó).
+  Recibe: accion, f (de historial.filtroTraslados), cuantos, y opcional ocultos ({nombre: valor}).
+%>
+<% const ocultosT = typeof ocultos === 'undefined' ? {} : ocultos; %>
+<% const qsT = (o) => Object.entries({ ...ocultosT, ...o }).filter(([, v]) => v !== '' && v != null).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'); %>
+<form method="get" action="<%= accion %>" class="filtro-fechas" style="margin-bottom:6px">
+  <% Object.entries(ocultosT).forEach(([k, v]) => { %><input type="hidden" name="<%= k %>" value="<%= v %>"><% }) %>
+  <label class="campo">Desde <input type="date" name="desde" value="<%= f.todo ? '' : f.desde %>" max="<%= f.hoy %>"></label>
+  <label class="campo">Hasta <input type="date" name="hasta" value="<%= f.hasta %>" max="<%= f.hoy %>"></label>
+  <label class="campo">Buscar <input type="search" name="buscar" value="<%= f.buscar %>" placeholder="N° de hoja, producto o quién lo llevó" autocomplete="off" style="min-width:240px"></label>
+  <button class="btn prim" type="submit">Buscar</button>
+</form>
+<div class="atajos-fechas" style="margin-bottom:10px">
+  <% f.atajos.forEach(a => { %>
+    <a class="atajo<%= !f.todo && a.desde === f.desde && a.hasta === f.hasta ? ' activo' : '' %>" href="<%= accion %>?<%= qsT({ desde: a.desde, hasta: a.hasta, buscar: f.buscar }) %>"><%= a.nombre %></a>
+  <% }) %>
+  <a class="atajo<%= f.todo ? ' activo' : '' %>" href="<%= accion %>?<%= qsT({ todo: '1', buscar: f.buscar }) %>">Todo el historial</a>
+</div>
+<p class="ayuda" style="margin:0 0 8px">
+  <b><%= cuantos %></b> hoja(s) <%= f.todo ? 'en todo el historial' : 'del ' + f.desde + ' al ' + f.hasta %><%= f.buscar ? ' con «' + f.buscar + '»' : '' %>.
+</p>

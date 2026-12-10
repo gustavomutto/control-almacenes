@@ -529,10 +529,12 @@ router.get('/traslados', async (req, res) => {
         [sel.ids[0]]
       )
     : { rows: [] };
-  const recientes = await listarTraslados(pool, { almacenId: sedes.map((s) => s.id), limite: 300 });
+  const filtroT = historial.filtroTraslados(req.query, hoyISO());
+  const recientes = await listarTraslados(pool, { almacenId: sedes.map((s) => s.id), desde: filtroT.desde, hasta: filtroT.hasta, buscar: filtroT.buscar });
   const llegando = await porRecibir(pool, sedes.map((s) => s.id));
   res.render('inventario/traslados', comun(req, sedes, {
     porRecibir: llegando,
+    filtroT,
     sel,
     destinos,
     productos,

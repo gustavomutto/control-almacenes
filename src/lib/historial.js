@@ -49,6 +49,26 @@ function atajos(hoy) {
   ];
 }
 
+// Filtro de las listas de traslados: fechas (por defecto los últimos 30 días) y un texto.
+// «Todo» = desde el primer traslado.
+function filtroTraslados(query, hoy) {
+  const todo = query.todo === '1';
+  const r = todo
+    ? { desde: '2000-01-01', hasta: hoy }
+    : leerRango({ desde: query.desde || sumarDias(hoy, -29), hasta: query.hasta }, hoy);
+  const buscar = String(query.buscar || '').trim().slice(0, 60);
+  return {
+    desde: r.desde,
+    hasta: r.hasta,
+    todo,
+    buscar,
+    hoy,
+    atajos: [...atajos(hoy).filter((a) => a.nombre !== 'Ayer' && a.nombre !== 'Semana pasada'),
+      { nombre: 'Últimos 3 meses', desde: sumarDias(hoy, -89), hasta: hoy },
+      { nombre: 'Este año', desde: hoy.slice(0, 4) + '-01-01', hasta: hoy }],
+  };
+}
+
 // Fechas que llegan en la dirección: válidas, en orden, y por defecto «este mes».
 function leerRango(query, hoy) {
   let desde = FECHA.test(query.desde || '') ? query.desde : hoy.slice(0, 8) + '01';
@@ -404,6 +424,7 @@ function categoriasExcel({ filas, totales }, { desde, hasta, alcance }) {
 }
 
 module.exports = {
+  filtroTraslados,
   ventasPorCategoria,
   categoriasExcel,
   atajos,

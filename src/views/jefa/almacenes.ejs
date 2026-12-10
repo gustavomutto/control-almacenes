@@ -1,0 +1,46 @@
+<%- include('../partials/head', { titulo: 'Almacenes' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main class="ancho">
+  <div class="panel">
+    <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:6px">
+      <div>
+        <h2 style="margin:0 0 2px">Almacenes</h2>
+        <p class="ayuda" style="margin:0">Escoge un almacén para ver todo: lo vendido, la caja, cuánto vale su inventario, lo que falta y lo que viene en camino.</p>
+      </div>
+      <form method="get" action="/jefa/almacenes" style="margin-left:auto;display:flex;gap:8px;align-items:flex-end">
+        <label class="campo">Día <input type="date" name="dia" value="<%= dia %>" max="<%= hoy %>" onchange="this.form.submit()"></label>
+        <% if (dia !== hoy) { %><a class="btn linea mini" href="/jefa/almacenes">Hoy</a><% } %>
+      </form>
+    </div>
+    <div class="tarjetas" style="margin-top:12px">
+      <div class="tarjeta venta"><span>Vendido <%= dia === hoy ? 'hoy' : 'el ' + dia %> (todos)</span><strong><%= fmt(total.venta_dia) %></strong></div>
+      <div class="tarjeta"><span>Vendido en el mes</span><strong><%= fmt(total.venta_mes) %></strong></div>
+      <div class="tarjeta margen"><span>Inventario a precio de costo</span><strong><%= fmt(total.valor_costo) %></strong></div>
+      <div class="tarjeta"><span>Inventario a precio de venta</span><strong><%= fmt(total.valor_venta) %></strong></div>
+    </div>
+  </div>
+
+  <div class="fichas-almacen">
+    <% filas.forEach(a => { %>
+      <a class="ficha-almacen<%= a.es_bodega ? ' bodega' : '' %>" href="/jefa/almacenes/<%= a.id %><%= dia !== hoy ? '?dia=' + dia : '' %>">
+        <div class="fa-cab">
+          <b><%= a.nombre %></b>
+          <small><%= a.es_bodega ? 'Bodega' + (a.bodega_de_nombre ? ' de ' + a.bodega_de_nombre : '') : (a.region || 'Sin región') %></small>
+        </div>
+        <% if (!a.es_bodega) { %>
+          <div class="fa-fila"><span>Vendido <%= dia === hoy ? 'hoy' : 'ese día' %></span><b><%= fmt(a.ven.venta_dia) %></b></div>
+          <div class="fa-fila"><span>Facturas</span><b><%= a.ven.facturas_dia %></b></div>
+          <div class="fa-fila"><span>En el mes</span><b><%= fmt(a.ven.venta_mes) %></b></div>
+        <% } %>
+        <div class="fa-fila"><span>Inventario (costo)</span><b><%= fmt(a.inv.valor_costo) %></b></div>
+        <div class="fa-fila"><span>Productos con existencias</span><b><%= a.inv.con_existencias || 0 %> de <%= a.inv.productos %></b></div>
+        <% if (a.inv.negativos || a.inv.bajo_minimo) { %>
+          <div class="fa-alerta"><%= a.inv.negativos ? a.inv.negativos + ' en negativo' : '' %><%= a.inv.negativos && a.inv.bajo_minimo ? ' · ' : '' %><%= a.inv.bajo_minimo ? a.inv.bajo_minimo + ' bajo el mínimo' : '' %></div>
+        <% } %>
+        <span class="fa-ver">Ver todo →</span>
+      </a>
+    <% }) %>
+  </div>
+</main>
+</body>
+</html>

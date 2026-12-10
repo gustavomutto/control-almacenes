@@ -19,7 +19,8 @@
   <%- include('../partials/traslado_form', { origenNombre: sel.nombre, destinos, hoy }) %>
 
   <div class="panel">
-    <h3>Traslados recientes</h3>
+    <h3>Hojas de traslado</h3>
+    <%- include('../partials/filtro_traslados', { accion: '/inventario/traslados', f: filtroT, cuantos: recientes.length, ocultos: sedes.length > 1 ? { origen: sel.elegido } : {} }) %>
     <table data-paginar class="tabla">
       <thead><tr><th>Fecha</th><th>N°</th><th>Sale de</th><th>Llega a</th><th>Quién</th><th></th></tr></thead>
       <tbody>
