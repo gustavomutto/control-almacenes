@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const correo = require('./correo');
 
-const CLAVE_MINIMA = 4;
+const CLAVE_MINIMA = 6;
 const HORAS_LINK = 24;
 const HORAS_SOLICITUD = 72; // después de esto el correo de aprobar ya no sirve
 const POR_IP_HORA = 5;

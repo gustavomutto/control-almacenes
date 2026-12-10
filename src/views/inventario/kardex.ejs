@@ -44,11 +44,11 @@
     <div class="tabla-scroll-x">
       <table data-paginar class="tabla tabla-kardex">
         <thead>
-          <tr><th>Cuándo</th><th>Qué pasó</th><th>Referencia</th><th class="n">Entra</th><th class="n">Sale</th><th class="n">Saldo</th><th>Quién</th></tr>
+          <tr><th>Cuándo</th><th>Qué pasó</th><th>Referencia</th><th class="n">Entra</th><th class="n">Sale</th><th class="n">Saldo</th><% if (usuario.rol === 'jefa' || usuario.rol === 'admin') { %><th class="n">Costo unit.</th><th class="n">Valor</th><% } %><th>Quién</th></tr>
         </thead>
         <tbody>
-          <tr class="saldo-fila fija"><td colspan="5">Saldo al empezar</td><td class="n"><b><%= fmtCant(k.saldoInicial) %></b></td><td></td></tr>
-          <% k.lineas.forEach(m => { %>
+          <tr class="saldo-fila fija"><td colspan="5">Saldo al empezar</td><td class="n"><b><%= fmtCant(k.saldoInicial) %></b></td><% if (usuario.rol === 'jefa' || usuario.rol === 'admin') { %><td></td><td></td><% } %><td></td></tr>
+          <% const pesos = usuario.rol === 'jefa' || usuario.rol === 'admin'; %><% k.lineas.forEach(m => { %>
             <tr>
               <td class="ayuda" style="margin:0;white-space:nowrap"><%= fechaHora(m.creado_en) %></td>
               <td><span class="clase-mov <%= m.clase %>"><%= m.que %></span></td>
@@ -58,13 +58,17 @@
               <td class="n entra"><%= m.cantidad > 0 ? fmtCant(m.cantidad) : '' %></td>
               <td class="n sale"><%= m.cantidad < 0 ? fmtCant(-m.cantidad) : '' %></td>
               <td class="n"><b class="<%= m.saldo < 0 ? 'falta' : '' %>"><%= fmtCant(m.saldo) %></b></td>
+              <% if (pesos) { %>
+                <td class="n"><%= m.costo_unit !== null && m.costo_unit !== undefined ? fmt(m.costo_unit) : '—' %></td>
+                <td class="n <%= m.cantidad < 0 ? 'sale' : 'entra' %>"><%= m.costo_unit !== null && m.costo_unit !== undefined ? fmt(Math.abs(m.cantidad) * m.costo_unit) : '—' %></td>
+              <% } %>
               <td><%= m.quien || '—' %></td>
             </tr>
           <% }) %>
           <% if (k.lineas.length === 0) { %>
-            <tr><td colspan="7" class="vacio">No se movió en estas fechas.</td></tr>
+            <tr><td colspan="9" class="vacio">No se movió en estas fechas.</td></tr>
           <% } %>
-          <tr class="saldo-fila fija"><td colspan="5">Saldo al terminar</td><td class="n"><b><%= fmtCant(k.saldoFinal) %></b></td><td></td></tr>
+          <tr class="saldo-fila fija"><td colspan="5">Saldo al terminar</td><td class="n"><b><%= fmtCant(k.saldoFinal) %></b></td><% if (usuario.rol === 'jefa' || usuario.rol === 'admin') { %><td class="n"><%= fmt(k.producto.costo) %></td><td class="n"><b title="Valor del inventario de hoy con el costo promedio"><%= fmt(Math.max(k.producto.existencias, 0) * k.producto.costo) %></b></td><% } %><td></td></tr>
         </tbody>
       </table>
     </div>

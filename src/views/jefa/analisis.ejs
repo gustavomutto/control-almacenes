@@ -1,0 +1,88 @@
+<%- include('../partials/head', { titulo: 'Análisis de inventario' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<% const q = (v) => `/jefa/analisis?vista=${v}&dias=${dias}&almacen=${almacenId}`; %>
+<main>
+  <div class="panel">
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <h2 style="margin:0">Análisis de inventario</h2>
+    </div>
+    <div class="atajos-fechas" style="margin-bottom:12px">
+      <a class="atajo<%= vista === 'rotacion' ? ' activo' : '' %>" href="<%= q('rotacion') %>">Rotación</a>
+      <a class="atajo<%= vista === 'quieto' ? ' activo' : '' %>" href="<%= q('quieto') %>">Mercancía quieta</a>
+      <a class="atajo<%= vista === 'abc' ? ' activo' : '' %>" href="<%= q('abc') %>">Clasificación ABC</a>
+    </div>
+    <form method="get" action="/jefa/analisis" class="filtro-fechas">
+      <input type="hidden" name="vista" value="<%= vista %>">
+      <label class="campo">Período
+        <select name="dias">
+          <% [30, 60, 90, 180].forEach(d => { %><option value="<%= d %>" <%= d === dias ? 'selected' : '' %>>Últimos <%= d %> días</option><% }) %>
+        </select>
+      </label>
+      <label class="campo">Almacén
+        <select name="almacen"><option value="">Todos</option>
+          <% almacenes.forEach(a => { %><option value="<%= a.id %>" <%= a.id === almacenId ? 'selected' : '' %>><%= a.nombre %></option><% }) %>
+        </select>
+      </label>
+      <button class="btn prim" type="submit">Ver</button>
+    </form>
+
+    <% if (vista === 'rotacion') { %>
+      <p class="ayuda">Cuánto se vende al día de cada producto y para cuántos días alcanza lo que hay, al ritmo de los últimos <%= dias %> días. Arriba lo que más tarda en venderse.</p>
+      <div class="tabla-scroll-x">
+      <table data-paginar class="tabla">
+        <thead><tr><th>Producto</th><th>Almacén</th><th class="n">Hay</th><th class="n">Vendido</th><th class="n">Por día</th><th class="n">Alcanza para</th><th class="n">Veces al año</th><th class="n">Valor (costo)</th></tr></thead>
+        <tbody>
+          <% lista.forEach(f => { %>
+            <tr><td><%= f.nombre %></td><td><%= f.almacen %></td><td class="n"><%= fmtCant(f.existencias) %></td><td class="n"><%= fmtCant(f.vendido) %></td>
+              <td class="n"><%= fmtCant(f.diario) %></td>
+              <td class="n"><%= f.diasInventario === null ? 'Sin ventas' : f.diasInventario + ' días' %></td>
+              <td class="n"><%= f.vecesAlAno === null ? '—' : fmtCant(f.vecesAlAno) %></td>
+              <td class="n"><%= fmt(f.valor) %></td></tr>
+          <% }) %>
+          <% if (!lista.length) { %><tr><td colspan="8" class="vacio">No hay productos con existencias ni ventas.</td></tr><% } %>
+        </tbody>
+      </table>
+      </div>
+    <% } else if (vista === 'quieto') { %>
+      <p class="ayuda">Productos con existencias que no se han vendido en los últimos <%= dias %> días. Es plata parada: <b><%= fmt(total) %></b> a precio de costo.</p>
+      <div class="tabla-scroll-x">
+      <table data-paginar class="tabla">
+        <thead><tr><th>Producto</th><th>Almacén</th><th class="n">Hay</th><th class="n">Costo unit.</th><th class="n">Valor parado</th><th>Última venta</th></tr></thead>
+        <tbody>
+          <% lista.forEach(f => { %>
+            <tr><td><%= f.nombre %></td><td><%= f.almacen %></td><td class="n"><%= fmtCant(f.existencias) %></td><td class="n"><%= fmt(f.costo) %></td>
+              <td class="n"><b><%= fmt(f.valor) %></b></td>
+              <td><%= f.ultima_venta ? new Date(f.ultima_venta).toISOString().slice(0, 10) : 'Nunca' %></td></tr>
+          <% }) %>
+          <% if (!lista.length) { %><tr><td colspan="6" class="vacio">Todo lo que hay se ha vendido en el período.</td></tr><% } %>
+        </tbody>
+      </table>
+      </div>
+    <% } else { %>
+      <p class="ayuda">Los productos que hacen el 80 % de la venta (A), el siguiente 15 % (B) y el último 5 % (C), en los últimos <%= dias %> días. Los A son los que nunca deben faltar.</p>
+      <table class="tabla" style="margin-bottom:18px">
+        <thead><tr><th>Clase</th><th class="n">Productos</th><th class="n">Venta</th><th class="n">% de la venta</th></tr></thead>
+        <tbody>
+          <% ['A', 'B', 'C'].forEach(k => { %>
+            <tr><td><b><%= k %></b></td><td class="n"><%= clases[k].productos %></td><td class="n"><%= fmt(clases[k].venta) %></td>
+              <td class="n"><%= total ? Math.round(clases[k].venta / total * 1000) / 10 : 0 %> %</td></tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <div class="tabla-scroll-x">
+      <table data-paginar class="tabla">
+        <thead><tr><th>Clase</th><th>Producto</th><th>Almacén</th><th class="n">Vendido</th><th class="n">Venta</th><th class="n">% de la venta</th><th class="n">Acumulado</th><th class="n">Hay</th></tr></thead>
+        <tbody>
+          <% lista.forEach(f => { %>
+            <tr><td><b><%= f.clase %></b></td><td><%= f.nombre %></td><td><%= f.almacen %></td><td class="n"><%= fmtCant(f.vendido) %></td>
+              <td class="n"><%= fmt(f.venta) %></td><td class="n"><%= f.participacion %> %</td><td class="n"><%= f.acumulado %> %</td><td class="n"><%= fmtCant(f.existencias) %></td></tr>
+          <% }) %>
+          <% if (!lista.length) { %><tr><td colspan="8" class="vacio">No hay ventas en el período.</td></tr><% } %>
+        </tbody>
+      </table>
+      </div>
+    <% } %>
+  </div>
+</main>
+</body>
+</html>

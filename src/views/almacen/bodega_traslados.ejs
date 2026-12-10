@@ -1,6 +1,7 @@
 <%- include('../partials/head', { titulo: 'Despachar desde ' + bodega.nombre }) %>
 <%- include('../partials/barra', { usuario, activo: 'bodega' }) %>
 <main>
+  <%- include('../partials/por_recibir', { porRecibir, base: '/almacen/traslados' }) %>
   <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
   <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
 
@@ -26,7 +27,7 @@
         <% historial.forEach(t => { %>
           <% const enviado = t.origen_id === bodega.id; %>
           <tr<%= t.anulado ? ' class="anulada"' : '' %>>
-            <td><%= t.numero %></td>
+            <td><%= t.numero %> <%- t.anulado ? '' : chipTraslado(t) %></td>
             <td><%= fechaISO(t.fecha) %></td>
             <td><span class="chip <%= enviado ? 'envio' : 'recibo' %>"><%= enviado ? 'despachado' : 'recibido' %></span></td>
             <td><%= enviado ? t.destino_nombre : t.origen_nombre %></td>

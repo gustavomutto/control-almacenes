@@ -1,0 +1,61 @@
+<%- include('../partials/head', { titulo: 'Compra N° ' + compra.numero }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <p style="margin:0 0 10px"><a href="/jefa/compras">← Compras</a> · <a href="/inventario/documentos/<%= compra.id %>">Ver documento de entrada</a></p>
+  <div class="panel">
+    <h2>Compra: entrada N° <%= compra.numero %> · <%= compra.almacen %></h2>
+    <div class="ficha" style="max-width:640px">
+      <div><span>Proveedor</span><b><%= compra.proveedor || '—' %></b></div>
+      <div><span>Factura del proveedor</span><b><%= compra.factura_proveedor || '—' %><%= compra.fecha_factura ? ' · ' + fechaCorta(compra.fecha_factura) : '' %></b></div>
+      <div><span>Recibió</span><b><%= compra.recibio || '—' %> · <%= fechaHora(compra.creado_en) %></b></div>
+      <% if (compra.costos_completos) { %><div><span>Costos puestos por</span><b><%= compra.costeo || '—' %> · <%= compra.costos_en ? fechaHora(compra.costos_en) : '' %></b></div><% } %>
+      <% if (compra.anulado) { %><div><span>Estado</span><b style="color:var(--red)">Anulada</b></div><% } %>
+    </div>
+    <% const editable = !compra.costos_completos && !compra.anulado; %>
+    <% if (editable) { %><p class="ayuda">Escribe el costo unitario de cada producto, como viene en la factura del proveedor. Al guardar se recalcula el costo promedio de cada uno y queda fijo.</p><% } %>
+    <form method="post" action="/jefa/compras/<%= compra.id %>/costos">
+      <div class="tabla-scroll-x">
+      <table class="tabla">
+        <thead><tr><th>Producto</th><th class="n">Cantidad</th><th class="n">Costo antes</th><th class="n">Costo unitario</th><th class="n">Subtotal</th></tr></thead>
+        <tbody>
+          <% lineas.forEach(l => { %>
+            <tr>
+              <td><%= l.descripcion %> <small class="ayuda" style="margin:0"><%= l.unidad %></small></td>
+              <td class="n"><%= fmtCant(l.cantidad) %></td>
+              <td class="n"><%= l.costo_actual !== null && l.costo_actual !== undefined ? fmt(l.costo_actual) : '—' %></td>
+              <td class="n">
+                <% if (editable) { %>
+                  <input class="in n costo-linea" name="costo_<%= l.id %>" type="number" min="0" step="1" required style="width:120px" data-cant="<%= l.cantidad %>">
+                <% } else { %><%= l.costo_unit !== null ? fmt(l.costo_unit) : '—' %><% } %>
+              </td>
+              <td class="n subtotal"><%= l.costo_unit !== null ? fmt(Number(l.costo_unit) * Number(l.cantidad)) : '—' %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+        <tfoot><tr><td colspan="4">Total de la compra</td><td class="n" id="totalCompra"><%= compra.costos_completos ? fmt(compra.costo_total) : '—' %></td></tr></tfoot>
+      </table>
+      </div>
+      <% if (editable) { %><div style="margin-top:14px"><button class="btn prim" type="submit">Guardar costos</button></div><% } %>
+    </form>
+  </div>
+</main>
+<script>
+  (function () {
+    const nf = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+    const campos = document.querySelectorAll('.costo-linea');
+    function sumar() {
+      let t = 0;
+      campos.forEach((c) => {
+        const v = Number(c.value) * Number(c.dataset.cant);
+        c.closest('tr').querySelector('.subtotal').textContent = c.value === '' ? '—' : '$ ' + nf.format(v);
+        if (c.value !== '') t += v;
+      });
+      document.getElementById('totalCompra').textContent = '$ ' + nf.format(t);
+    }
+    campos.forEach((c) => c.addEventListener('input', sumar));
+  })();
+</script>
+</body>
+</html>

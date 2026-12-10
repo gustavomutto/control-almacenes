@@ -70,6 +70,10 @@
                   <option value="80mm" <%= a.papel === '80mm' ? 'selected' : '' %>>Ticket POS 80mm</option>
                   <option value="58mm" <%= a.papel === '58mm' ? 'selected' : '' %>>Ticket POS 58mm</option>
                 </select>
+                <select name="negativos" title="¿Se puede vender sin existencias?" style="padding:6px 8px;border:1px solid var(--line);border-radius:5px">
+                  <option value="si" <%= a.permite_negativos !== false ? 'selected' : '' %>>Vende sin existencias (queda en negativo)</option>
+                  <option value="no" <%= a.permite_negativos === false ? 'selected' : '' %>>No vende sin existencias</option>
+                </select>
                 <button class="btn linea mini" type="submit">Guardar</button>
               </form>
             </td>
@@ -162,7 +166,7 @@
             <td class="n">
               <form method="post" action="/jefa/admin/usuarios/<%= u.id %>/clave" style="display:flex;gap:6px;justify-content:flex-end;margin-bottom:6px"
                     onsubmit="return confirm('¿Ponerle esta clave nueva a <%= u.usuario %>?')">
-                <input type="text" name="password" placeholder="Clave nueva" minlength="4" required
+                <input type="text" name="password" placeholder="Clave nueva" minlength="6" required
                        style="width:130px;padding:6px 8px;border:1px solid var(--line);border-radius:5px">
                 <button class="btn linea mini" type="submit">Cambiar clave</button>
               </form>
@@ -191,7 +195,7 @@
           </select>
         </label>
         <label class="campo">Nombre de la caja <input type="text" name="nombre" value="Caja 2" required></label>
-        <label class="campo">Clave <input type="text" name="password" minlength="4" required placeholder="Ej: caja1234"></label>
+        <label class="campo">Clave <input type="text" name="password" minlength="6" required placeholder="Ej: caja1234"></label>
         <label class="campo">Impresión de esta caja
           <select name="papel">
             <option value="">La del almacén</option>
@@ -211,7 +215,7 @@
         <label class="campo">Nombre completo <input type="text" name="nombre" required></label>
         <label class="campo">Usuario (para iniciar sesión) <input type="text" name="usuario" required></label>
         <label class="campo">Clave que le vas a poner
-          <input type="text" name="password" minlength="4" required placeholder="Ej: admin123">
+          <input type="text" name="password" minlength="6" required placeholder="Ej: admin123">
         </label>
         <label class="campo">Rol
           <select name="rol" id="rolSel" onchange="toggleAlmacen()">

@@ -11,6 +11,21 @@
   let items = [];
   let pagos = [{ metodo: A.metodos[0] || 'Efectivo', valor: null }];
   let enviando = false;
+  // Cliente registrado escogido (con su crédito) y si queda material por entregar.
+  let clienteSel = null;
+  let pendienteModo = false;
+  const conEntregas = Boolean(document.querySelector('#fPendiente'));
+  const CREDITO = 'Crédito';
+  const esCredito = (m) => /cr[eé]dito/i.test(String(m || ''));
+  const conInventario = (i) => {
+    if (!i.producto_id) return false;
+    const p = A.productos.find((x) => x.id === i.producto_id);
+    return Boolean(p && p.stock);
+  };
+  const metodosVenta = () =>
+    clienteSel && clienteSel.credito === 'autorizado' ? A.metodos.concat([CREDITO]) : A.metodos.slice();
+  const pendienteDe = (i) =>
+    pendienteModo && conInventario(i) ? Math.max(0, i.cantidad - Math.min(Math.max(Number(i.lleva) || 0, 0), i.cantidad)) : 0;
   // Si esta venta sale de una cotización: { id, numero, fecha, ... }. Viaja con la venta
   // aunque se deje en espera, para que la factura quede enlazada a su cotización.
   let origen = null;
@@ -69,7 +84,11 @@
 
   function agregarProducto(producto, cantidad) {
     // Las unidades con defecto van en su propia línea: no se juntan con las normales.
-    const existente = items.find((i) => i.producto_id === producto.id && !i.defecto);
+    // Los productos que se venden por color se juntan solo con la línea que todavía no tiene
+    // color: así 6 PLATA y 4 MARMOL quedan en dos líneas.
+    const existente = items.find(
+      (i) => i.producto_id === producto.id && !i.defecto && (!producto.usaColor || !i.color)
+    );
     if (existente) existente.cantidad += cantidad;
     else
       items.push({
@@ -80,6 +99,7 @@
         unidad: producto.unidad,
         existencias: producto.existencias,
         stock: producto.stock,
+        color: producto.usaColor ? '' : undefined,
       });
     buscar.value = '';
     sugerencias.hidden = true;
@@ -142,6 +162,7 @@
         const falta = i.stock && i.cantidad > i.existencias;
         return `<tr${falta ? ' class="sin-stock"' : ''}>
           <td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${falta ? ` <small>(solo hay ${nfCant.format(i.existencias)})</small>` : ''}
+            ${selectorColor(i, idx)}
             ${
               i.defecto
                 ? `<button type="button" class="defecto-marca" data-defecto="${idx}" title="Quitar la marca de defecto">Con defecto: ${esc(i.defecto)} ×</button>`
@@ -152,10 +173,80 @@
           <td class="n"><input class="in n" type="number" min="0" step="0.01" value="${i.cantidad}" data-idx="${idx}" data-campo="cantidad"></td>
           <td class="n"><input class="in n" type="number" min="0" step="1" value="${i.precio}" data-idx="${idx}" data-campo="precio"></td>
           <td class="n">${pesos(i.cantidad * i.precio)}</td>
+          ${
+            pendienteModo
+              ? conInventario(i)
+                ? `<td class="n col-lleva"><input class="in n" type="number" min="0" step="0.01" value="${Number(i.lleva) || 0}" data-idx="${idx}" data-campo="lleva" title="Cuánto se lleva hoy; el resto queda por entregar"></td>`
+                : '<td class="n col-lleva ayuda">—</td>'
+              : ''
+          }
           <td class="n"><button class="quitar" type="button" data-quitar="${idx}" title="Quitar">×</button></td>
         </tr>`;
       })
       .join('');
+    const cab = document.querySelector('.col-lleva-cab');
+    if (cab) cab.hidden = !pendienteModo;
+    pintarPendiente();
+  }
+
+  // ---------- Color (láminas, WPC, UV…) ----------
+  const productoDe = (i) => (i.producto_id ? A.productos.find((x) => x.id === i.producto_id) : null);
+  const usaColor = (i) => {
+    const p = productoDe(i);
+    return Boolean(p && p.usaColor);
+  };
+  function selectorColor(i, idx) {
+    const p = productoDe(i);
+    if (!p || !p.usaColor || A.tipo !== 'factura') return '';
+    const lista = (p.colores || []).slice();
+    if (i.color && !lista.includes(i.color)) lista.unshift(i.color);
+    return `<select class="sel-color${i.color ? '' : ' sin-color'}" data-color="${idx}" title="Color que se entrega">
+        <option value="">— Escoge el color —</option>
+        ${lista.map((c) => `<option ${c === i.color ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+        <option value="__nuevo">+ Agregar color…</option>
+      </select>`;
+  }
+  document.addEventListener('change', async (e) => {
+    const sel = e.target.closest && e.target.closest('select[data-color]');
+    if (!sel) return;
+    const it = items[Number(sel.dataset.color)];
+    if (!it) return;
+    if (sel.value !== '__nuevo') {
+      it.color = sel.value;
+      pintar();
+      return;
+    }
+    const nombre = (prompt('Color nuevo para ' + it.descripcion + ' (queda en la lista de este almacén):') || '').trim();
+    if (!nombre) return pintar();
+    try {
+      const r = await fetch('/almacen/colores/' + it.producto_id, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ color: nombre }),
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'No se pudo guardar el color.');
+      const p = productoDe(it);
+      if (p) p.colores = j.colores;
+      it.color = j.color;
+    } catch (err) {
+      alert(err.message);
+    }
+    pintar();
+  });
+
+  // Resumen de lo que queda por entregar, debajo de la tabla.
+  function pintarPendiente() {
+    const ayuda = document.querySelector('#pendienteAyuda');
+    if (!ayuda) return;
+    if (!pendienteModo) {
+      ayuda.textContent = '';
+      return;
+    }
+    const quedan = items.filter((i) => pendienteDe(i) > 0);
+    ayuda.textContent = quedan.length
+      ? 'Queda por entregar: ' + quedan.map((i) => nfCant.format(pendienteDe(i)) + ' ' + i.descripcion).join(', ') + '.'
+      : 'Escribe en «Se lleva hoy» lo que el cliente se lleva ahora; el resto queda por entregar.';
   }
 
   document.addEventListener('input', (e) => {
@@ -171,6 +262,7 @@
       const celdaTotal = fila.children[3];
       if (celdaTotal) celdaTotal.textContent = pesos(items[idx].cantidad * items[idx].precio);
     }
+    if (campo === 'lleva') pintarPendiente();
     pintarTotales();
     pintarPreview();
   });
@@ -244,7 +336,7 @@
       .map(
         (p, idx) => `<div class="pago">
         <select data-pago="${idx}" data-campo="metodo">
-          ${A.metodos.map((m) => `<option ${m === p.metodo ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+          ${metodosVenta().map((m) => `<option ${m === p.metodo ? 'selected' : ''}>${esc(m)}</option>`).join('')}
         </select>
         <input class="in n" type="number" min="0" step="1" data-pago="${idx}" data-campo="valor"
                placeholder="${idx === 0 ? nf.format(Math.round(t)) : '0'}" value="${p.valor === null ? '' : p.valor}">
@@ -311,6 +403,24 @@
   });
 
   // ---------- Vista previa del ticket ----------
+  // La hoja carta se encoge lo justo para llenar el ancho de su columna (216 mm = 816 px).
+  function ajustarEscala() {
+    const el = $('#previewFactura');
+    if (!el || !el.classList.contains('papel-carta')) return;
+    const ancho = el.classList.contains('ampliada') ? Math.min(816, window.innerWidth * 0.96) : el.clientWidth;
+    if (ancho > 0) el.style.setProperty('--esc', Math.min(1.15, ancho / 816).toFixed(3));
+  }
+  (function () {
+    const el = $('#previewFactura');
+    if (!el || !el.classList.contains('papel-carta')) return;
+    if (window.ResizeObserver) new ResizeObserver(ajustarEscala).observe(el.parentElement);
+    window.addEventListener('resize', ajustarEscala);
+    el.title = 'Clic para verla en grande';
+    el.addEventListener('click', () => { el.classList.toggle('ampliada'); ajustarEscala(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && el.classList.contains('ampliada')) { el.classList.remove('ampliada'); ajustarEscala(); } });
+    ajustarEscala();
+  })();
+
   function pintarPreview() {
     const t = totales();
     const a = A.almacen;
@@ -323,7 +433,7 @@
     const filas =
       items
         .map(
-          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td class="c">${nfCant.format(i.cantidad)}</td>
+          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.color ? ` <small>Color: ${esc(i.color)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td class="c">${nfCant.format(i.cantidad)}</td>
         <td class="r">${pesos(i.precio)}</td><td class="r">${pesos(i.cantidad * i.precio)}</td></tr>`
         )
         .join('') || '<tr><td colspan="4">&nbsp;</td></tr>';
@@ -397,7 +507,7 @@
     const filas =
       items
         .map(
-          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td>${nfCant.format(i.cantidad)}</td>
+          (i) => `<tr><td>${esc(i.descripcion)}${i.detalle ? ` <small>${esc(i.detalle)}</small>` : ''}${i.color ? ` <small>Color: ${esc(i.color)}</small>` : ''}${i.defecto ? ` <small>Con defecto: ${esc(i.defecto)}</small>` : ''}</td><td>${nfCant.format(i.cantidad)}</td>
             <td>${pesos(i.precio)}</td><td>${pesos(i.cantidad * i.precio)}</td></tr>`
         )
         .join('') || '<tr><td colspan="4">&nbsp;</td></tr>';
@@ -530,6 +640,8 @@
         descuento: $('#fDescuento').value,
         iva: $('#fIva').checked,
         origen,
+        clienteSel,
+        pendiente: pendienteModo,
       },
     };
   }
@@ -542,6 +654,10 @@
     $('#fDescuento').value = d.descuento || '';
     $('#fIva').checked = Boolean(d.iva);
     origen = d.origen || null;
+    clienteSel = d.clienteSel || null;
+    ponerPendiente(Boolean(d.pendiente));
+    pintarCliente();
+    pintarPagos();
     pintar();
   }
 
@@ -552,8 +668,163 @@
     $('#fCliente').value = '';
     $('#fDescuento').value = '';
     $('#fIva').checked = IVA_DEFECTO;
+    clienteSel = null;
+    ponerPendiente(false);
+    pintarCliente();
+    pintarPagos();
     pintar();
   }
+
+  // ---------- Material por entregar ----------
+  function ponerPendiente(v) {
+    pendienteModo = conEntregas && Boolean(v);
+    const caja = document.querySelector('#fPendiente');
+    if (caja) caja.checked = pendienteModo;
+  }
+  if (conEntregas) {
+    $('#fPendiente').addEventListener('change', (e) => {
+      pendienteModo = e.target.checked;
+      // Al marcarlo, por defecto todo queda por entregar (se lleva hoy = 0).
+      if (pendienteModo) items.forEach((i) => (i.lleva = Number(i.lleva) || 0));
+      pintar();
+    });
+  }
+
+  // ---------- Cliente registrado (y su crédito) ----------
+  const campoCliente = $('#fCliente');
+  const sugClientes = document.querySelector('#clientesSug');
+  const fichaCliente = document.querySelector('#clienteFicha');
+  let buscandoCliente = null;
+  let ultimosClientes = [];
+
+  function pintarCliente() {
+    if (!fichaCliente) return;
+    if (!clienteSel) {
+      fichaCliente.hidden = true;
+      fichaCliente.innerHTML = '';
+      return;
+    }
+    const c = clienteSel;
+    const credito =
+      c.credito === 'autorizado'
+        ? `<b class="ok">Crédito autorizado</b> · disponible ${pesos(c.disponible)}${c.saldo > 0 ? ' · debe ' + pesos(c.saldo) : ''}`
+        : `${esc(c.estado)}${c.saldo > 0 ? ' · debe ' + pesos(c.saldo) : ''}`;
+    fichaCliente.innerHTML =
+      `<span>${c.documento ? 'Doc. ' + esc(c.documento) + ' · ' : ''}${credito}</span>` +
+      `<button type="button" class="quitar" id="quitarCliente" title="Quitar el cliente">×</button>`;
+    fichaCliente.hidden = false;
+  }
+
+  function escogerCliente(c) {
+    clienteSel = c;
+    campoCliente.value = c.nombre;
+    if (sugClientes) sugClientes.hidden = true;
+    // Si ya no hay crédito, ningún pago puede quedar «a crédito».
+    if (!(c.credito === 'autorizado')) pagos.forEach((p) => esCredito(p.metodo) && (p.metodo = A.metodos[0] || 'Efectivo'));
+    pintarCliente();
+    pintarPagos();
+    pintarPreview();
+    espera.autoguardar();
+  }
+
+  function soltarCliente() {
+    clienteSel = null;
+    pagos.forEach((p) => esCredito(p.metodo) && (p.metodo = A.metodos[0] || 'Efectivo'));
+    pintarCliente();
+    pintarPagos();
+  }
+
+  function pintarSugClientes(lista, texto) {
+    if (!sugClientes) return;
+    ultimosClientes = lista;
+    const filas = lista.map(
+      (c, k) => `<li data-cliente="${k}"><span>${esc(c.nombre)}${c.documento ? ' <small>· ' + esc(c.documento) + '</small>' : ''}</span>
+        <span class="sug-precio">${c.credito === 'autorizado' ? 'crédito: ' + pesos(c.disponible) : esc(c.estado)}</span></li>`
+    );
+    if (A.tipo === 'factura' && texto.length >= 3) {
+      filas.push(`<li data-nuevo-cliente="1"><span>+ Registrar cliente «${esc(texto)}»</span><span class="sug-precio">con cédula o NIT</span></li>`);
+    }
+    sugClientes.innerHTML = filas.join('');
+    sugClientes.hidden = filas.length === 0;
+  }
+
+  if (sugClientes) {
+    campoCliente.addEventListener('input', () => {
+      const texto = campoCliente.value.trim();
+      if (clienteSel && texto !== clienteSel.nombre) soltarCliente();
+      clearTimeout(buscandoCliente);
+      if (texto.length < 2) {
+        sugClientes.hidden = true;
+        return;
+      }
+      buscandoCliente = setTimeout(async () => {
+        try {
+          const r = await fetch('/almacen/clientes/buscar?q=' + encodeURIComponent(texto));
+          const lista = await r.json();
+          if (campoCliente.value.trim() === texto) pintarSugClientes(lista, texto);
+        } catch (err) {}
+      }, 220);
+    });
+    campoCliente.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') sugClientes.hidden = true;
+      if (e.key === 'Enter' && !sugClientes.hidden && ultimosClientes.length) {
+        e.preventDefault();
+        escogerCliente(ultimosClientes[0]);
+      }
+    });
+    campoCliente.addEventListener('blur', () => setTimeout(() => (sugClientes.hidden = true), 200));
+    sugClientes.addEventListener('mousedown', (e) => e.preventDefault());
+    sugClientes.addEventListener('click', (e) => {
+      const li = e.target.closest('li');
+      if (!li) return;
+      if (li.dataset.nuevoCliente) return abrirNuevoCliente(campoCliente.value.trim());
+      const c = ultimosClientes[Number(li.dataset.cliente)];
+      if (c) escogerCliente(c);
+    });
+  }
+
+  // Registrar un cliente sin salir de la factura.
+  function abrirNuevoCliente(nombre) {
+    if (!fichaCliente) return;
+    sugClientes.hidden = true;
+    fichaCliente.hidden = false;
+    fichaCliente.innerHTML = `<div class="nuevo-cliente">
+        <input class="in" id="ncNombre" placeholder="Nombre completo" value="${esc(nombre)}">
+        <input class="in" id="ncDocumento" placeholder="Cédula o NIT">
+        <input class="in" id="ncTelefono" placeholder="Teléfono">
+        <button type="button" class="btn prim mini" id="ncGuardar">Guardar cliente</button>
+        <button type="button" class="btn linea mini" id="ncCancelar">Cancelar</button>
+        <span class="falta" id="ncError"></span>
+      </div>`;
+    document.querySelector('#ncDocumento').focus();
+  }
+  document.addEventListener('click', async (e) => {
+    if (e.target.id === 'quitarCliente') {
+      campoCliente.value = '';
+      soltarCliente();
+      pintarPreview();
+      return;
+    }
+    if (e.target.id === 'ncCancelar') return pintarCliente();
+    if (e.target.id !== 'ncGuardar') return;
+    const datos = new URLSearchParams({
+      nombre: document.querySelector('#ncNombre').value,
+      documento: document.querySelector('#ncDocumento').value,
+      telefono: document.querySelector('#ncTelefono').value,
+    });
+    try {
+      const r = await fetch('/almacen/clientes', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: datos,
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'No se pudo guardar.');
+      escogerCliente(j.cliente);
+    } catch (err) {
+      document.querySelector('#ncError').textContent = err.message;
+    }
+  });
 
   // ---------- Guardar ----------
   $('#btnCobrar').addEventListener('click', async () => {
@@ -573,9 +844,36 @@
     }
 
     const t = totales();
+    const pagosFinales = pagos.map((p) => ({
+      metodo: p.metodo,
+      valor: p.valor === null ? (pagos.length === 1 ? t.total : 0) : p.valor,
+    }));
+    const fiado = pagosFinales.filter((p) => esCredito(p.metodo)).reduce((a, p) => a + (Number(p.valor) || 0), 0);
+    if (fiado > 0) {
+      if (!clienteSel || clienteSel.credito !== 'autorizado') {
+        alert('Para vender a crédito, escoge en «Cliente» un cliente con crédito autorizado.');
+        return;
+      }
+      if (fiado > clienteSel.disponible + 0.5) {
+        alert('El crédito de ' + clienteSel.nombre + ' no alcanza: disponible ' + pesos(clienteSel.disponible) + '.');
+        return;
+      }
+    }
+    const sinColor = A.tipo === 'factura' ? items.filter((i) => usaColor(i) && !i.color) : [];
+    if (sinColor.length) {
+      alert('Escoge el color de: ' + sinColor.map((i) => i.descripcion).join(', ') + '.\nAsí en bodega saben qué entregar.');
+      const sel = document.querySelector('select.sin-color');
+      if (sel) sel.focus();
+      return;
+    }
+    if (pendienteModo && !items.some((i) => pendienteDe(i) > 0)) {
+      if (!confirm('Marcaste que queda material por entregar, pero en «Se lleva hoy» está todo. ¿Facturar como entregado completo?')) return;
+    }
+
     const cuerpo = {
       documento_id: A.editando ? A.editando.id : undefined,
       cotizacion_id: !A.editando && origen ? origen.id : undefined,
+      cliente_id: clienteSel ? clienteSel.id : undefined,
       cliente: $('#fCliente').value,
       descuento: Number($('#fDescuento').value) || 0,
       iva: $('#fIva').checked,
@@ -586,11 +884,10 @@
         defecto: i.defecto || null,
         cantidad: i.cantidad,
         precio_unit: i.precio,
+        pendiente: pendienteDe(i),
+        color: i.color || null,
       })),
-      pagos: pagos.map((p, idx) => ({
-        metodo: p.metodo,
-        valor: p.valor === null ? (pagos.length === 1 ? t.total : 0) : p.valor,
-      })),
+      pagos: pagosFinales,
     };
 
     enviando = true;
@@ -662,6 +959,8 @@
       cliente: A.editando.cliente,
       descuento: A.editando.descuento || '',
       iva: A.editando.iva,
+      clienteSel: A.editando.clienteSel || null,
+      pendiente: Boolean(A.editando.pendiente),
     });
     $('#btnCobrar').textContent = 'Guardar cambios e imprimir';
     $('#btnNueva').style.display = 'none';

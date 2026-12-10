@@ -115,12 +115,38 @@
     function agregar(p, cant) {
       const ya = lineas.find((l) => l.id === p.id);
       if (ya) ya.cantidad += cant;
-      else lineas.push({ id: p.id, nombre: p.nombre, unidad: p.unidad, hay: p.existencias, cantidad: cant });
+      else lineas.push({ id: p.id, nombre: p.nombre, unidad: p.unidad, hay: p.existencias, cantidad: cant, costoActual: p.costo });
       buscar.value = '';
       sug.hidden = true;
       marcada = -1;
       pintar();
       buscar.focus();
+    }
+
+    // Compra a proveedor: pide proveedor y factura; la administración pone además el costo.
+    const esCompra = () => !sale && I.motivoCompra && $('#invMotivo') && $('#invMotivo').value === I.motivoCompra && I.conCosto;
+    function pintarTotalCompra() {
+      const t = $('#compraTotal');
+      if (!t) return;
+      const con = lineas.filter((l) => l.costo !== undefined);
+      t.textContent = con.length
+        ? `Total de la compra: $ ${nf.format(con.reduce((x, l) => x + l.costo * (Number(l.cantidad) || 0), 0))}` +
+          (con.length < lineas.length ? ` (faltan ${lineas.length - con.length} costo(s): la compra queda con costos pendientes)` : '')
+        : '';
+    }
+    function mostrarCompra() {
+      const caja = $('#compraDatos');
+      if (!caja) return;
+      const compra = $('#invMotivo').value === I.motivoCompra;
+      caja.hidden = !compra;
+      const th = $('#thCosto');
+      if (th) th.hidden = !esCompra();
+      pintar();
+    }
+    if ($('#invMotivo') && $('#compraDatos')) {
+      $('#invMotivo').addEventListener('change', mostrarCompra);
+      const sel = $('#proveedorSel');
+      if (sel) sel.addEventListener('change', () => ($('#proveedorNuevoCampo').hidden = sel.value !== 'nuevo'));
     }
 
     function pintar() {
@@ -133,11 +159,16 @@
             `<td class="n">${nf.format(l.hay)}</td>` +
             `<td class="n"><input class="in n" type="number" min="0.01" step="0.01" value="${l.cantidad}" data-i="${i}" style="width:100px"></td>` +
             `<td class="n"><b class="${queda < 0 ? 'falta' : ''}">${nf.format(queda)}</b></td>` +
+            (esCompra()
+              ? `<td class="n"><input class="in n costo" type="number" min="0" step="1" value="${l.costo === undefined ? '' : l.costo}" ` +
+                `data-c="${i}" placeholder="${l.costoActual ? nf.format(l.costoActual) : 'costo'}" style="width:110px"></td>`
+              : '') +
             `<td class="n"><button class="quitar" type="button" data-q="${i}" title="Quitar">×</button></td></tr>`
           );
         })
         .join('');
       $('#invUnidades').textContent = nf.format(lineas.reduce((t, l) => t + (Number(l.cantidad) || 0), 0));
+      pintarTotalCompra();
     }
 
     buscar.addEventListener('input', () => {
@@ -166,6 +197,12 @@
       if (p) agregar(p, partir(buscar.value).cantidad);
     });
     $('#invLineas').addEventListener('input', (e) => {
+      if (e.target.dataset.c !== undefined) {
+        const v = e.target.value;
+        lineas[Number(e.target.dataset.c)].costo = v === '' ? undefined : Number(v);
+        pintarTotalCompra();
+        return;
+      }
       const i = e.target.dataset.i;
       if (i === undefined) return;
       lineas[Number(i)].cantidad = Number(e.target.value) || 0;
@@ -211,6 +248,11 @@
         return avisar('Escribe la fecha de la factura que se está entregando.');
       }
       if (!motivo) return avisar('Escoge el motivo.');
+      if (I.motivoCompra && motivo === I.motivoCompra) {
+        const sel = $('#proveedorSel');
+        if (!sel.value || (sel.value === 'nuevo' && !$('#proveedorNuevo').value.trim())) return avisar('Escoge el proveedor (o escribe uno nuevo).');
+        if (!$('#facturaProveedor').value.trim()) return avisar('Escribe el número de la factura del proveedor.');
+      }
       if (!lineas.length) return avisar('Agrega al menos un producto.');
       if (lineas.some((l) => !(Number(l.cantidad) > 0))) return avisar('Hay cantidades en cero.');
       if (sale && lineas.some((l) => l.cantidad > l.hay)) {
@@ -232,6 +274,14 @@
         if (I.entrega) {
           datos.factura = factura;
           datos.confirmado = confirmado === true;
+        }
+        if (I.motivoCompra && motivo === I.motivoCompra) {
+          const sel = $('#proveedorSel');
+          datos.proveedor_id = sel && sel.value !== 'nuevo' ? sel.value : '';
+          datos.proveedor_nuevo = sel && sel.value === 'nuevo' ? $('#proveedorNuevo').value : '';
+          datos.factura_proveedor = $('#facturaProveedor').value;
+          datos.fecha_factura = $('#fechaFactura').value;
+          if (I.conCosto) datos.lineas = lineas.map((l) => ({ producto_id: l.id, cantidad: Number(l.cantidad), costo_unit: l.costo }));
         }
         const r = await enviar(datos);
         location.href = r.ver;

@@ -11,6 +11,7 @@ const authRoutes = require('./routes/auth');
 const almacenRoutes = require('./routes/almacen');
 const jefaRoutes = require('./routes/jefa');
 const inventarioRoutes = require('./routes/inventario');
+const catalogoRoutes = require('./routes/catalogo');
 const recuperarRoutes = require('./routes/recuperar');
 const { requireLogin } = require('./middleware/auth');
 
@@ -33,7 +34,7 @@ const SELLO =
   process.env.RAILWAY_GIT_COMMIT_SHA ||
   crypto.randomBytes(6).toString('hex');
 app.locals.v = SELLO.slice(0, 12);
-// En una copia de prueba se ve una franja roja en todas las pantallas, para no confundirla con la real.
+// En la copia de prueba se ve una franja roja en todas las pantallas, para no confundirla con la real.
 app.locals.modoPrueba = Boolean(process.env.MODO_PRUEBA);
 
 app.use(
@@ -74,6 +75,12 @@ app.locals.fechaISO = (d) => {
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 };
 
+// Lo mismo, como la escribe la gente: dd/mm/aaaa.
+app.locals.fechaCorta = (d) => {
+  const f = app.locals.fechaISO(d);
+  return f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : '';
+};
+
 // Fecha y hora de un momento (timestamp) contadas en la hora del negocio, no la del servidor.
 const ZONA_NEGOCIO = process.env.ZONA_HORARIA || 'America/Bogota';
 const formatoMomento = new Intl.DateTimeFormat('es-CO', {
@@ -86,11 +93,21 @@ const formatoMomento = new Intl.DateTimeFormat('es-CO', {
 });
 app.locals.fechaHora = (d) => (d ? formatoMomento.format(new Date(d)) : '');
 app.locals.icono = require('./lib/iconos').icono;
+// Estado de un traslado en las listas: en camino o con diferencias (lo recibido normal no se marca).
+app.locals.chipTraslado = (t) =>
+  t.estado === 'en_camino'
+    ? '<span class="estado-sol pendiente">En camino</span>'
+    : t.estado === 'con_diferencia'
+      ? '<span class="estado-sol rechazada" title="Llegó menos de lo enviado">Con diferencias</span>'
+      : '';
 
 app.use((req, res, next) => {
   res.locals.usuario = req.session.usuario || null;
   next();
 });
+
+// Lo que haga esta petición en la base queda a nombre de quien entró (bitácora).
+app.use((req, res, next) => pool.conUsuario(req.session.usuario && req.session.usuario.id, next));
 
 // Al administrador se le avisa en el menú si hay solicitudes de clave sin revisar.
 // Se consulta como mucho una vez por minuto.
@@ -110,12 +127,49 @@ app.use(async (req, res, next) => {
 });
 app.locals.olvidarPendientesClave = () => (pendientesClave.hasta = 0);
 
+// A la jefa y al administrador: cuántas anulaciones esperan su aprobación.
+let pendientesAnulacion = { n: 0, hasta: 0 };
+app.use(async (req, res, next) => {
+  const u = req.session.usuario;
+  if (!u || (u.rol !== 'admin' && u.rol !== 'jefa') || req.method !== 'GET') return next();
+  try {
+    if (Date.now() > pendientesAnulacion.hasta) {
+      const { rows } = await pool.query("SELECT COUNT(*)::int AS n FROM solicitudes_anulacion WHERE estado = 'pendiente'");
+      pendientesAnulacion = { n: rows[0].n, hasta: Date.now() + 60000 };
+    }
+    res.locals.anulacionesPendientes = pendientesAnulacion.n;
+  } catch (err) {
+    res.locals.anulacionesPendientes = 0;
+  }
+  next();
+});
+app.locals.olvidarPendientesAnulacion = () => (pendientesAnulacion.hasta = 0);
+
+// A la caja y a inventario: cuántos traslados le vienen en camino (hay que recibirlos).
+app.use(async (req, res, next) => {
+  const u = req.session.usuario;
+  if (!u || !['almacen', 'inventario'].includes(u.rol) || req.method !== 'GET') return next();
+  try {
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int AS n FROM traslados t JOIN almacenes d ON d.id = t.destino_id
+        WHERE t.estado = 'en_camino' AND t.anulado = false
+          AND ($1::int IS NULL OR t.destino_id = $1 OR d.bodega_de = $1)`,
+      [u.almacenId || null]
+    );
+    res.locals.trasladosPorRecibir = rows[0].n;
+  } catch (err) {
+    res.locals.trasladosPorRecibir = 0;
+  }
+  next();
+});
+
 app.use('/', authRoutes);
 app.use('/recuperar', recuperarRoutes);
 app.use('/almacen', requireLogin(['almacen']), almacenRoutes);
+app.use('/jefa/catalogo', requireLogin(['jefa', 'admin']), catalogoRoutes);
 app.use('/jefa', requireLogin(['jefa', 'admin']), jefaRoutes);
 // Inventario: existencias, kardex, entradas, salidas, conteos y traslados. Sin dinero.
-app.use('/inventario', requireLogin(['inventario', 'jefa', 'admin']), inventarioRoutes);
+app.use('/inventario', requireLogin(['inventario', 'jefa', 'admin', 'almacen']), inventarioRoutes);
 
 app.get('/', (req, res) => {
   if (!req.session.usuario) return res.redirect('/login');

@@ -35,6 +35,28 @@
         placeholder="<%= tipo === 'entrada' ? 'Ej: factura del proveedor 4521' : 'Ej: se partieron en el cargue' %>"></label>
     </div>
 
+    <% if (tipo === 'entrada') { %>
+    <div class="compra-datos" id="compraDatos" hidden>
+      <div class="rejilla tres" style="margin-top:14px">
+        <label class="campo">Proveedor
+          <select id="proveedorSel">
+            <option value="">Escoger…</option>
+            <% proveedores.forEach(p => { %><option value="<%= p.id %>"><%= p.nombre %></option><% }) %>
+            <option value="nuevo">+ Otro (escribirlo)</option>
+          </select>
+        </label>
+        <label class="campo">Factura del proveedor N° <input class="in" id="facturaProveedor" type="text" maxlength="60" placeholder="Ej: FE-4521"></label>
+        <label class="campo">Fecha de esa factura <input class="in" id="fechaFactura" type="date" max="<%= hoy %>"></label>
+        <label class="campo" id="proveedorNuevoCampo" hidden>Nombre del proveedor nuevo <input class="in" id="proveedorNuevo" type="text" maxlength="120"></label>
+      </div>
+      <p class="ayuda" style="margin:8px 0 0">
+        <% if (puedeCosto) { %>Escribe el costo unitario de cada producto (sin IVA si así llevas los costos). Con eso se recalcula el costo promedio. Si no los tienes ahora, déjalos en blanco y los completas después en «Compras».
+        <% } else { %>Los costos los pone la administración después, en «Compras».<% } %>
+      </p>
+      <p class="ayuda" style="margin:4px 0 0;font-weight:700" id="compraTotal"></p>
+    </div>
+    <% } %>
+
     <div class="buscador" style="margin-top:16px">
       <input id="buscar" type="text" autocomplete="off" spellcheck="false"
              placeholder="Buscar producto y presionar Enter" aria-label="Buscar producto">
@@ -53,7 +75,7 @@
     </details>
 
     <table class="tabla" style="margin-top:12px">
-      <thead><tr><th>Producto</th><th class="n">Hay ahora</th><th class="n">Cantidad que <%= tipo === 'entrada' ? 'entra' : 'sale' %></th><th class="n">Queda</th><th></th></tr></thead>
+      <thead><tr><th>Producto</th><th class="n">Hay ahora</th><th class="n">Cantidad que <%= tipo === 'entrada' ? 'entra' : 'sale' %></th><th class="n">Queda</th><% if (tipo === 'entrada' && puedeCosto) { %><th class="n" id="thCosto" hidden>Costo unitario</th><% } %><th></th></tr></thead>
       <tbody id="invLineas"></tbody>
     </table>
     <div class="vacio" id="invVacio">Busca un producto arriba y presiona Enter para agregarlo.</div>
@@ -72,6 +94,8 @@
     modo: '<%= tipo %>',
     almacenId: <%= Number(sel.elegido) || 0 %>,
     endpoint: '/inventario/<%= tipo %>',
+    motivoCompra: <%- tipo === 'entrada' ? JSON.stringify(motivoCompra) : 'null' %>,
+    conCosto: <%= tipo === 'entrada' && puedeCosto ? 'true' : 'false' %>,
     productos: <%- JSON.stringify(productos).replace(/</g, '\\u003c') %>
   };
 </script>

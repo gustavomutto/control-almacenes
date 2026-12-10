@@ -7,14 +7,34 @@ const { hoyISO } = require('../lib/fecha');
 const { fechaTexto, horaTexto, papelCss, papelEfectivo } = require('../lib/impresion');
 const historial = require('../lib/historial');
 const kardex = require('../lib/kardex');
+const entregas = require('../lib/entregas');
 const ventasCantidad = require('../lib/ventas_cantidad');
-const { crearTraslado, cargarTraslado, listarTraslados } = require('../lib/traslados');
+const compras = require('../lib/compras');
+const { crearTraslado, cargarTraslado, listarTraslados, recibirTraslado, porRecibir } = require('../lib/traslados');
 
 const router = express.Router();
+
+// La caja (rol almacén) no hace entradas grandes: anota lo que entra producto por producto en
+// «Productos». Aquí solo puede ver los documentos de inventario de su almacén.
+router.use((req, res, next) => {
+  if (req.session.usuario.rol !== 'almacen') return next();
+  if (req.method === 'GET' && /^\/documentos\/\d+$/.test(req.path)) return next();
+  return res.redirect('/almacen/productos');
+});
 
 // Los almacenes que esta persona puede ver (bodegas incluidas: también guardan mercancía).
 async function sedesPermitidas(req) {
   const u = req.session.usuario;
+  if (u.rol === 'almacen') {
+    // La caja registra entradas de su almacén y de la bodega de su sede.
+    const { rows } = await pool.query(
+      `SELECT id, nombre, es_bodega FROM almacenes
+        WHERE activo = true AND (id = $1 OR (es_bodega AND bodega_de = $1))
+        ORDER BY es_bodega, nombre`,
+      [u.almacenId]
+    );
+    return rows;
+  }
   const soloUno = u.rol === 'inventario' && u.almacenId;
   const { rows } = await pool.query(
     `SELECT id, nombre, es_bodega FROM almacenes
@@ -70,23 +90,27 @@ const comun = (req, sedes, extra) => ({
 async function datosExistencias(req) {
   const sedes = await sedesPermitidas(req);
   const sel = escoger(sedes, req.query.almacen, true);
-  const filtro = ['cero', 'negativos', 'con'].includes(req.query.filtro) ? req.query.filtro : '';
+  const filtro = ['cero', 'negativos', 'con', 'bajo', 'entregar'].includes(req.query.filtro) ? req.query.filtro : '';
   const buscar = String(req.query.buscar || '').trim().slice(0, 80);
   const conQuitados = req.query.quitados === '1';
+  const categoria = /^(\d+|sin)$/.test(String(req.query.categoria || '')) ? String(req.query.categoria) : '';
+  const { rows: categorias } = await pool.query('SELECT id, nombre FROM categorias ORDER BY nombre');
   const datos = sel.ids.length
-    ? await kardex.existencias(pool, { almacenIds: sel.ids, buscar, filtro, conQuitados })
+    ? await kardex.existencias(pool, { almacenIds: sel.ids, buscar, filtro, conQuitados, categoria })
     : { productos: [], totales: { productos: 0, con: 0, cero: 0, negativos: 0, unidades: 0 } };
-  return { sedes, sel, filtro, buscar, conQuitados, datos };
+  return { sedes, sel, filtro, buscar, conQuitados, datos, categoria, categorias };
 }
 
 router.get('/', async (req, res) => {
-  const { sedes, sel, filtro, buscar, conQuitados, datos } = await datosExistencias(req);
-  const actual = { almacen: sel.elegido, filtro, buscar, quitados: conQuitados ? '1' : '' };
+  const { sedes, sel, filtro, buscar, conQuitados, datos, categoria, categorias } = await datosExistencias(req);
+  const actual = { almacen: sel.elegido, filtro, buscar, quitados: conQuitados ? '1' : '', categoria };
   res.render('inventario/existencias', comun(req, sedes, {
     sel,
     filtro,
     buscar,
     conQuitados,
+    categoria,
+    categorias,
     ...datos,
     hoy: hoyISO(),
     enlace: (c) => enlace('/inventario', { ...actual, ...c }),
@@ -212,10 +236,17 @@ router.get('/producto/:id', async (req, res) => {
 
 // ======================= REGISTRAR ENTRADA / SALIDA =======================
 
-async function productosPara(almacenId) {
+async function productosPara(almacenId, conCosto = false) {
   const { rows } = await pool.query(
-    `SELECT id, nombre, unidad, existencias::float8 AS existencias
-       FROM productos WHERE almacen_id = $1 AND activo = true AND controla_stock = true ORDER BY nombre`,
+    `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, g.nombre AS categoria,
+            ${conCosto ? 'p.precio_costo::float8 AS costo,' : ''}
+            COALESCE((SELECT SUM(i.pendiente) FROM documento_items i JOIN documentos d ON d.id = i.documento_id
+                       WHERE i.producto_id = p.id AND i.pendiente > 0 AND d.tipo = 'factura' AND d.anulada = false), 0)::float8
+              AS por_entregar
+       FROM productos p
+       LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
+      WHERE p.almacen_id = $1 AND p.activo = true AND p.controla_stock = true
+      ORDER BY g.nombre NULLS LAST, p.nombre`,
     [almacenId]
   );
   return rows;
@@ -225,11 +256,16 @@ router.get(['/entrada', '/salida'], async (req, res) => {
   const tipo = req.path === '/entrada' ? 'entrada' : 'salida';
   const sedes = await sedesPermitidas(req);
   const sel = escoger(sedes, req.query.almacen, false);
+  const puedeCosto = ['jefa', 'admin'].includes(req.session.usuario.rol);
   res.render('inventario/registrar', comun(req, sedes, {
     tipo,
     sel,
+    puedeCosto,
+    motivoCompra: kardex.MOTIVO_COMPRA,
+    proveedores: tipo === 'entrada' ? await compras.listarProveedores(pool, { soloActivos: true }) : [],
     motivos: kardex.MOTIVOS[tipo],
-    productos: sel.ids.length ? await productosPara(sel.ids[0]) : [],
+    hoy: hoyISO(),
+    productos: sel.ids.length ? await productosPara(sel.ids[0], puedeCosto) : [],
     activo: 'inv-' + tipo,
   }));
 });
@@ -240,12 +276,32 @@ router.post(['/entrada', '/salida'], express.json({ limit: '256kb' }), async (re
     const sedes = await sedesPermitidas(req);
     const almacenId = Number(req.body.almacen_id);
     if (!sedes.some((s) => s.id === almacenId)) throw new Error('No puedes registrar en ese almacén.');
+    if (req.session.usuario.rol === 'almacen' && tipo !== 'entrada') throw new Error('La caja solo registra entradas.');
+    let compra = null;
+    let lineas = req.body.lineas;
+    if (tipo === 'entrada' && req.body.motivo === kardex.MOTIVO_COMPRA) {
+      const pr = await compras.proveedorDeLaCompra(pool, {
+        proveedorId: req.body.proveedor_id,
+        proveedorNuevo: req.body.proveedor_nuevo,
+      });
+      compra = {
+        proveedorId: pr ? pr.id : null,
+        proveedorNombre: pr ? pr.nombre : null,
+        factura: req.body.factura_proveedor,
+        fecha: req.body.fecha_factura,
+      };
+      // Solo la administración pone costos; los demás reciben cantidades.
+      if (!['jefa', 'admin'].includes(req.session.usuario.rol) && Array.isArray(lineas)) {
+        lineas = lineas.map((l) => ({ producto_id: l.producto_id, cantidad: l.cantidad }));
+      }
+    }
     const r = await kardex.registrarMovimiento(pool, {
       almacenId,
       tipo,
       motivo: req.body.motivo,
       nota: req.body.nota,
-      lineas: req.body.lineas,
+      lineas,
+      compra,
       usuarioId: req.session.usuario.id,
     });
     res.json({ ok: true, id: r.id, numero: r.numero, ver: `/inventario/documentos/${r.id}` });
@@ -337,6 +393,125 @@ router.post('/documentos/:id/anular', async (req, res) => {
   }
 });
 
+// ======================= MATERIAL POR ENTREGAR =======================
+// Lo vendido que sigue en los almacenes. Solo jefa y administrador anulan una entrega.
+
+router.get('/entregas', async (req, res) => {
+  const sedes = await sedesPermitidas(req);
+  const sel = escoger(sedes, req.query.almacen, true);
+  const r = rango(req);
+  const [pendientes, hechas] = await Promise.all([
+    Promise.all(sel.ids.map((id) => entregas.facturasPendientes(pool, { almacenId: id }))).then((l) =>
+      l.flat().map((f) => ({ ...f, almacen: (sedes.find((s) => s.id === f.almacen_id) || {}).nombre }))
+    ),
+    sel.ids.length ? entregas.listarEntregas(pool, { almacenIds: sel.ids, desde: r.desde, hasta: r.hasta }) : [],
+  ]);
+  const actual = { almacen: sel.elegido, desde: r.desde, hasta: r.hasta };
+  res.render('inventario/entregas', comun(req, sedes, {
+    ...r,
+    sel,
+    pendientes,
+    hechas,
+    puedeAnular: ['jefa', 'admin'].includes(req.session.usuario.rol),
+    enlace: (c) => enlace('/inventario/entregas', { ...actual, ...c }),
+    activo: 'inv-entregas',
+  }));
+});
+
+router.post('/entregas/:id(\\d+)/anular', async (req, res) => {
+  try {
+    if (!['jefa', 'admin'].includes(req.session.usuario.rol)) throw new Error('Solo la jefa o un administrador anulan entregas.');
+    const e = await entregas.anularEntrega(pool, { entregaId: Number(req.params.id), usuarioId: req.session.usuario.id });
+    res.redirect('/inventario/entregas?ok=' + encodeURIComponent(`Entrega N° ${e.numero} anulada: ese material vuelve a quedar por entregar.`));
+  } catch (err) {
+    res.redirect('/inventario/entregas?error=' + encodeURIComponent(err.message));
+  }
+});
+
+// ======================= STOCK MÍNIMO =======================
+// Mínimo general (catálogo: vale para todos los almacenes) o propio de un almacén.
+
+router.get('/minimos', async (req, res) => {
+  const sedes = await sedesPermitidas(req);
+  const { rows: cat } = await pool.query('SELECT COUNT(*)::int AS n FROM catalogo WHERE activo');
+  const soloSuyo = req.session.usuario.rol === 'inventario' && req.session.usuario.almacenId;
+  const general = cat[0].n > 0 && !soloSuyo && (req.query.almacen === 'general' || req.query.almacen === undefined);
+  const sel = general ? { elegido: 'general', ids: [], nombre: 'General (todos los almacenes)' } : escoger(sedes, req.query.almacen, false);
+  const buscar = String(req.query.buscar || '').trim().slice(0, 80);
+  let filas = [];
+  if (general) {
+    const { rows } = await pool.query(
+      `SELECT c.id, c.nombre, c.unidad, c.stock_minimo::float8 AS minimo, g.nombre AS categoria
+         FROM catalogo c LEFT JOIN categorias g ON g.id = c.categoria_id
+        WHERE c.activo ${buscar ? "AND c.nombre ILIKE '%' || $1 || '%'" : ''}
+        ORDER BY g.nombre NULLS LAST, c.nombre`,
+      buscar ? [buscar] : []
+    );
+    filas = rows;
+  } else if (sel.ids.length) {
+    const { rows } = await pool.query(
+      `SELECT p.id, p.nombre, p.unidad, p.existencias::float8 AS existencias, p.stock_minimo::float8 AS propio,
+              c.stock_minimo::float8 AS general, ${kardex.MINIMO}::float8 AS minimo, g.nombre AS categoria
+         FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
+        WHERE p.almacen_id = $1 AND p.activo AND p.controla_stock ${buscar ? "AND p.nombre ILIKE '%' || $2 || '%'" : ''}
+        ORDER BY g.nombre NULLS LAST, p.nombre`,
+      buscar ? [sel.ids[0], buscar] : [sel.ids[0]]
+    );
+    filas = rows;
+  }
+  res.render('inventario/minimos', comun(req, sedes, {
+    sel,
+    general,
+    buscar,
+    filas,
+    hayCatalogo: cat[0].n > 0 && !soloSuyo,
+    activo: 'inv-minimos',
+  }));
+});
+
+router.post('/minimos', async (req, res) => {
+  const general = req.body.almacen === 'general';
+  const volver = '/inventario/minimos?almacen=' + encodeURIComponent(req.body.almacen || '') +
+    (req.body.buscar ? '&buscar=' + encodeURIComponent(req.body.buscar) : '');
+  const client = await pool.connect();
+  try {
+    const sedes = await sedesPermitidas(req);
+    const almacenId = Number(req.body.almacen);
+    if (!general && !sedes.some((s) => s.id === almacenId)) throw new Error('No puedes cambiar ese almacén.');
+    if (general && req.session.usuario.rol === 'inventario' && req.session.usuario.almacenId) {
+      throw new Error('El mínimo general lo cambia la administración o el inventario general.');
+    }
+    const valor = (v) => {
+      const t = String(v ?? '').trim().replace(',', '.');
+      if (t === '') return null;
+      const n = Number(t);
+      if (!Number.isFinite(n) || n < 0) throw new Error('Los mínimos no pueden ser negativos.');
+      return n;
+    };
+    let cambios = 0;
+    await client.query('BEGIN');
+    for (const k of Object.keys(req.body)) {
+      const m = k.match(/^min_(\d+)$/);
+      if (!m) continue;
+      const v = valor(req.body[k]);
+      const r = general
+        ? await client.query('UPDATE catalogo SET stock_minimo = $1 WHERE id = $2 AND stock_minimo IS DISTINCT FROM $1', [v, Number(m[1])])
+        : await client.query(
+            'UPDATE productos SET stock_minimo = $1 WHERE id = $2 AND almacen_id = $3 AND stock_minimo IS DISTINCT FROM $1',
+            [v, Number(m[1]), almacenId]
+          );
+      cambios += r.rowCount;
+    }
+    await client.query('COMMIT');
+    res.redirect(volver + '&ok=' + encodeURIComponent(cambios ? `${cambios} mínimo(s) guardado(s).` : 'No había cambios.'));
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    res.redirect(volver + '&error=' + encodeURIComponent(err.message));
+  } finally {
+    client.release();
+  }
+});
+
 // ======================= TRASLADOS =======================
 // La misma hoja de traslado del resto del sistema, sin precios.
 
@@ -355,7 +530,9 @@ router.get('/traslados', async (req, res) => {
       )
     : { rows: [] };
   const recientes = await listarTraslados(pool, { almacenId: sedes.map((s) => s.id), limite: 300 });
+  const llegando = await porRecibir(pool, sedes.map((s) => s.id));
   res.render('inventario/traslados', comun(req, sedes, {
+    porRecibir: llegando,
     sel,
     destinos,
     productos,
@@ -380,6 +557,31 @@ router.post('/traslados', express.json({ limit: '256kb' }), async (req, res) => 
     res.json({ ok: true, id: t.id, numero: t.numero, imprimir: `/inventario/traslados/imprimir/${t.id}` });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/traslados/:id(\\d+)/recibir', async (req, res) => {
+  const ids = (await sedesPermitidas(req)).map((s) => s.id);
+  const datos = await cargarTraslado(pool, Number(req.params.id), ids);
+  if (!datos || !ids.includes(datos.traslado.destino_id)) return res.status(404).render('404');
+  res.render('traslado_recibir', {
+    ...datos,
+    accion: `/inventario/traslados/${req.params.id}/recibir`,
+    volver: '/inventario/traslados',
+    error: req.query.error || null,
+    activo: 'inv-traslados',
+  });
+});
+
+router.post('/traslados/:id(\\d+)/recibir', async (req, res) => {
+  const ids = (await sedesPermitidas(req)).map((s) => s.id);
+  const recibidos = {};
+  for (const [k, v] of Object.entries(req.body)) if (/^recibido_\d+$/.test(k)) recibidos[k.slice(9)] = v;
+  try {
+    const r = await recibirTraslado(pool, { trasladoId: Number(req.params.id), almacenIds: ids, recibidos, nota: req.body.nota, usuarioId: req.session.usuario.id });
+    res.redirect('/inventario/traslados?ok=' + encodeURIComponent(r.faltas.length ? `Traslado ${r.numero} recibido con diferencias: ${r.faltas.join('; ')}.` : `Traslado ${r.numero} recibido completo.`));
+  } catch (err) {
+    res.redirect(`/inventario/traslados/${req.params.id}/recibir?error=` + encodeURIComponent(err.message));
   }
 });
 

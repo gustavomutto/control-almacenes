@@ -62,11 +62,11 @@
       <thead><tr><th>Fecha</th><th>Almacén</th><th>Región</th><th>Concepto</th><th>Categoría</th><th class="n">Valor</th></tr></thead>
       <tbody>
         <% detalle.forEach(g => { %>
-          <tr>
+          <tr class="<%= g.anulado ? 'anulada' : '' %>" title="<%= g.anulado ? 'Anulado' + (g.anulado_motivo ? ': ' + g.anulado_motivo : '') : '' %>">
             <td><%= g.fecha.toISOString().slice(0,10) %></td>
             <td><span class="chip almacen"><%= g.almacen_nombre %></span></td>
             <td><%= g.region_nombre || '—' %></td>
-            <td><%= g.concepto %></td>
+            <td><%= g.concepto %><% if (g.anulado) { %><br><small class="ayuda" style="margin:0;text-decoration:none">Anulado<%= g.anulado_motivo ? ': ' + g.anulado_motivo : '' %></small><% } %></td>
             <td><%= g.categoria || '—' %></td>
             <td class="n"><%= fmt(g.valor) %></td>
           </tr>

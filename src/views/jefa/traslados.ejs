@@ -55,7 +55,7 @@
       <tbody>
         <% historial.forEach(t => { %>
           <tr<%= t.anulado ? ' class="anulada"' : '' %>>
-            <td><%= t.numero %></td>
+            <td><%= t.numero %> <%- t.anulado ? '' : chipTraslado(t) %></td>
             <td><%= fechaISO(t.fecha) %></td>
             <td><%= t.origen_nombre %></td>
             <td><%= t.destino_nombre %></td>

@@ -12,12 +12,20 @@ const {
   NOMBRES_PAPEL,
   ALTO_MAXIMO,
 } = require('../lib/impresion');
-const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados } = require('../lib/traslados');
+const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados, recibirTraslado, porRecibir } = require('../lib/traslados');
 const { movimientoDelDia, ultimosDias, movimientoExcel } = require('../lib/movimiento');
 const kardex = require('../lib/kardex');
+const anulaciones = require('../lib/anulaciones');
+const bitacora = require('../lib/bitacora');
+const devoluciones = require('../lib/devoluciones');
+const clientes = require('../lib/clientes');
+const entregas = require('../lib/entregas');
+const colores = require('../lib/colores');
 const { inventarioExcel } = require('../lib/importar');
 const { revisarInventario, aplicarInventario, filasParaFormulario } = require('../lib/inventario');
 const { limpiarNombre, buscarPorNombre } = require('../lib/productos');
+const { catalogoActivo, MENSAJE_BLOQUEO } = require('../lib/catalogo');
+const MENSAJE_SIN_CREAR = 'Los productos nuevos los crea la administración en el catálogo. Si falta uno, avísale.';
 const {
   listarRapidos,
   rapidosParaVender,
@@ -46,6 +54,11 @@ router.use(async (req, res, next) => {
     res.locals.bodega = req.session.usuario.almacenId ? await bodegaDe(req.session.usuario.almacenId) : null;
   } catch (err) {
     res.locals.bodega = null;
+  }
+  try {
+    res.locals.catalogoGeneral = await catalogoActivo(pool);
+  } catch (err) {
+    res.locals.catalogoGeneral = false;
   }
   next();
 });
@@ -76,18 +89,33 @@ function comoFila(p) {
     existencias: Number(p.existencias),
     controla_stock: p.controla_stock,
     activo: p.activo,
+    categoria: p.categoria || null,
+    minimo: p.minimo === undefined || p.minimo === null ? null : Number(p.minimo),
+    por_entregar: Number(p.por_entregar) || 0,
   };
 }
 
 async function leerProducto(id) {
-  const { rows } = await pool.query('SELECT * FROM productos WHERE id = $1', [id]);
+  const { rows } = await pool.query(
+    `SELECT p.*, g.nombre AS categoria FROM productos p
+       LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
+      WHERE p.id = $1`,
+    [id]
+  );
   return rows.length === 0 ? null : comoFila(rows[0]);
 }
 
 async function catalogoDe(almacenId) {
-  const { rows } = await pool.query('SELECT * FROM productos WHERE almacen_id = $1 ORDER BY activo DESC, nombre', [
-    almacenId,
-  ]);
+  const { rows } = await pool.query(
+    `SELECT p.*, g.nombre AS categoria, ${kardex.MINIMO}::float8 AS minimo,
+            COALESCE((SELECT SUM(i.pendiente) FROM documento_items i JOIN documentos d ON d.id = i.documento_id
+                       WHERE i.producto_id = p.id AND i.pendiente > 0 AND d.tipo = 'factura' AND d.anulada = false), 0)::float8
+              AS por_entregar
+       FROM productos p
+       LEFT JOIN catalogo c ON c.id = p.catalogo_id LEFT JOIN categorias g ON g.id = c.categoria_id
+      WHERE p.almacen_id = $1 ORDER BY p.activo DESC, p.nombre`,
+    [almacenId]
+  );
   return rows.map(comoFila);
 }
 
@@ -106,6 +134,13 @@ function verdadero(v) {
 function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos = [] }) {
   const pasos = [...previos, express.json()];
 
+  // Con el catálogo general activo, crear, renombrar, cambiar precio, quitar o devolver se
+  // hace desde la administración. Anotar lo que entró sí se puede.
+  const bloqueo = async (req, res, next) => {
+    if (await catalogoActivo(pool)) return responder(req, res, { destino, error: MENSAJE_BLOQUEO });
+    next();
+  };
+
   function fallo(req, res, err) {
     const error = err && err.code === '23505' ? 'Ya hay otro producto con ese nombre.' : err.message;
     responder(req, res, { destino, error });
@@ -114,8 +149,10 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
   // Agregar. Si en ESTE almacén ya existe uno con ese nombre —escrito como sea: «TUBO 1/2»,
   // «tubo 1/2»— no se crea otro: se actualiza ese, y sus existencias no se tocan (para eso
   // está «Entró»). Si estaba quitado del catálogo, vuelve.
-  router.post(prefijo, pasos, async (req, res) => {
+  router.post(prefijo, pasos, bloqueo, async (req, res) => {
     try {
+      // Los productos los crea la administración (en el catálogo); los almacenes no.
+      if (req.session.usuario.rol === 'almacen') return responder(req, res, { destino, error: MENSAJE_SIN_CREAR });
       const nombre = limpiarNombre(req.body.nombre);
       if (!nombre) return responder(req, res, { destino, error: 'El producto necesita un nombre.' });
       const almacenId = almacenDe(req);
@@ -172,7 +209,7 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
 
   // Editar sin tocar nada del pasado: las facturas ya hechas guardan su propia copia de la
   // descripción y del precio, así que cambiar el nombre o el precio aquí no las altera.
-  router.post(`${prefijo}/:id/editar`, pasos, async (req, res) => {
+  router.post(`${prefijo}/:id/editar`, pasos, bloqueo, async (req, res) => {
     try {
       const nombre = limpiarNombre(req.body.nombre);
       if (!nombre) return responder(req, res, { destino, error: 'El producto necesita un nombre.' });
@@ -217,8 +254,13 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
 
   router.post(`${prefijo}/:id/entrada`, pasos, async (req, res) => {
     try {
+      // El almacén anota lo que entra producto por producto (solo sumar). Las entradas grandes,
+      // las compras con proveedor y los ajustes los hace inventario o la administración.
       const cantidad = Number(req.body.cantidad);
       if (!cantidad) return responder(req, res, { destino, error: 'Indica la cantidad que entró.' });
+      if (req.session.usuario.rol === 'almacen' && !(cantidad > 0)) {
+        return responder(req, res, { destino, error: 'Aquí solo se anota lo que entra (cantidades mayores que cero). Para corregir, pide un ajuste a inventario.' });
+      }
 
       const { rowCount } = await pool.query(
         'UPDATE productos SET existencias = existencias + $1, actualizado_en = now() WHERE id = $2 AND almacen_id = $3',
@@ -248,7 +290,7 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
 
   // «Quitar» NO borra el producto: lo desactiva. Así las facturas viejas conservan su
   // descripción, su cantidad y su total, y el producto se puede devolver cuando vuelva.
-  router.post(`${prefijo}/:id/eliminar`, pasos, async (req, res) => {
+  router.post(`${prefijo}/:id/eliminar`, pasos, bloqueo, async (req, res) => {
     try {
       const { rows } = await pool.query(
         'UPDATE productos SET activo = false, actualizado_en = now() WHERE id = $1 AND almacen_id = $2 RETURNING id, nombre',
@@ -269,7 +311,7 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
     }
   });
 
-  router.post(`${prefijo}/:id/activar`, pasos, async (req, res) => {
+  router.post(`${prefijo}/:id/activar`, pasos, bloqueo, async (req, res) => {
     try {
       // Devolverlo no puede dejar dos activos con el mismo nombre (por ejemplo, un repetido
       // que se juntó con otro y quedó quitado).
@@ -312,8 +354,10 @@ async function pantallaFacturar(req, res, { desdeCotizacion = null } = {}) {
   const [almacen, productos, ultima, rapidos] = await Promise.all([
     cargarAlmacen(almacenId),
     pool.query(
-      `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
-       FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
+      `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+       FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
     ),
     pool.query(
@@ -332,11 +376,13 @@ async function pantallaFacturar(req, res, { desdeCotizacion = null } = {}) {
   // La vista previa debe verse en el papel de ESTA caja.
   almacen.papel = papelEfectivo(req.session.usuario, almacen);
 
+  const alertas = await kardex.conteoBajoMinimo(pool, [almacenId]);
   res.render('almacen/facturar', {
     almacen,
     papelNombre: NOMBRES_PAPEL[almacen.papel] || almacen.papel,
     productos: productos.rows,
     rapidos,
+    bajoMinimo: alertas.length ? alertas[0].cuantos : 0,
     editando: null,
     desdeCotizacion,
     proximoNumero: proximo.rows[0].n,
@@ -370,10 +416,64 @@ function lineaDocumento(i, productos) {
     total: cantidad * precio,
     defecto: defecto || null,
     precio_lista: prod ? Number(prod.precio_venta) : null,
+    // Color (láminas, WPC…): no cambia precio ni inventario; le dice a bodega qué entregar.
+    color: i.color ? String(i.color).slice(0, 60) : null,
+    // Lo que el cliente se lleva después (solo productos con inventario).
+    pendiente: prod && prod.controla_stock ? Math.min(Math.max(Number(i.pendiente) || 0, 0), cantidad) : 0,
   };
 }
 
+// Lo que la pantalla de facturar necesita saber de un cliente registrado.
+function fichaCliente(c) {
+  if (!c) return null;
+  return {
+    id: c.id,
+    nombre: c.nombre,
+    documento: c.documento,
+    telefono: c.telefono,
+    credito: c.credito,
+    estado: c.estadoTexto,
+    cupo: Number(c.cupo),
+    saldo: c.saldo,
+    disponible: c.disponible,
+  };
+}
+
+// Cliente registrado de la venta y, si paga algo a crédito, que el crédito alcance.
+// Bloquea al cliente mientras se guarda, para que dos ventas a la vez no pasen el cupo.
+async function clienteDeLaVenta(client, { cuerpo, pagos, excluirDocumento }) {
+  const clienteId = Number(cuerpo.cliente_id) > 0 ? Number(cuerpo.cliente_id) : null;
+  const aCredito = pagos.filter((p) => clientes.esCredito(p.metodo)).reduce((t, p) => t + (Number(p.valor) || 0), 0);
+  if (!clienteId) {
+    if (aCredito > 0) throw new Error('Para vender a crédito, escoge un cliente registrado con crédito autorizado.');
+    return null;
+  }
+  const { rows } = await client.query('SELECT id, nombre FROM clientes WHERE id = $1 AND activo FOR UPDATE', [clienteId]);
+  if (!rows.length) throw new Error('El cliente escogido ya no existe.');
+  if (aCredito > 0) await clientes.validarCredito(client, { clienteId, valor: aCredito, excluirDocumento });
+  return rows[0];
+}
+
 // Crea una factura (o cotización) completa dentro de una transacción.
+// Si el almacén no permite vender sin existencias, se frena la factura que dejaría algo en negativo.
+async function revisarNegativos(client, almacenId, preparados, stock) {
+  const { rows } = await client.query('SELECT permite_negativos FROM almacenes WHERE id = $1', [almacenId]);
+  if (!rows.length || rows[0].permite_negativos) return;
+  const pedido = new Map();
+  for (const i of preparados) if (i.producto_id) pedido.set(i.producto_id, (pedido.get(i.producto_id) || 0) + Number(i.cantidad));
+  const faltan = [];
+  for (const [id, cant] of pedido) {
+    const p = stock.get(id);
+    if (p && p.controla_stock && Number(p.existencias) < cant) faltan.push(`«${p.nombre}»: hay ${Number(p.existencias)} y se venden ${cant}`);
+  }
+  if (faltan.length) {
+    throw new Error(
+      'Este almacén no vende sin existencias. ' + faltan.join('; ') +
+        '. Si la mercancía sí está, primero registra la entrada o pide un conteo.'
+    );
+  }
+}
+
 async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
   const items = Array.isArray(cuerpo.items) ? cuerpo.items : [];
   if (items.length === 0) throw new Error('No hay productos en el documento.');
@@ -396,7 +496,10 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     const stock = new Map();
     if (ids.length > 0) {
       const { rows } = await client.query(
-        'SELECT id, precio_costo, precio_venta, existencias, controla_stock, nombre FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
+        `SELECT p.id, p.precio_costo, p.precio_venta, p.existencias, p.controla_stock, p.nombre,
+                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+           FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+          WHERE p.almacen_id = $1 AND p.id = ANY($2::int[])`,
         [almacenId, ids]
       );
       for (const p of rows) {
@@ -406,6 +509,7 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     }
 
     const preparados = items.map((i) => lineaDocumento(i, stock));
+    if (tipo === 'factura') await revisarNegativos(client, almacenId, preparados, stock);
 
     const tot = calcularTotales(preparados, cuerpo.descuento, cuerpo.iva);
     const costoTotal = preparados.reduce((acc, i) => acc + i.costo_unit * i.cantidad, 0);
@@ -416,6 +520,9 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     const pagos = tipo === 'factura' && Array.isArray(cuerpo.pagos) ? cuerpo.pagos : [];
     const pagado = pagos.reduce((acc, p) => acc + (Number(p.valor) || 0), 0);
     const cambio = tipo === 'factura' ? Math.max(0, pagado - tot.total) : 0;
+    const cliente = await clienteDeLaVenta(client, { cuerpo, pagos });
+    if (tipo !== 'factura') preparados.forEach((i) => (i.pendiente = 0));
+    if (tipo === 'factura') colores.revisarColores(preparados, stock);
 
     // Una factura que sale de una cotización la recuerda. Solo se acepta una cotización
     // de este mismo almacén: el número que mande el navegador no basta.
@@ -431,15 +538,15 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     const { rows: docRows } = await client.query(
       `INSERT INTO documentos
         (almacen_id, tipo, numero, fecha, cliente, m2, subtotal, descuento, iva, total, costo_total, margen, cambio,
-         registrado_por, cotizacion_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+         registrado_por, cotizacion_id, cliente_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
        RETURNING id`,
       [
         almacenId,
         tipo,
         numero,
         cuerpo.fecha || hoyISO(), // fecha del negocio, no la del servidor (UTC)
-        String(cuerpo.cliente || '').slice(0, 160),
+        cliente ? cliente.nombre : String(cuerpo.cliente || '').slice(0, 160),
         cuerpo.m2 ? Number(cuerpo.m2) : null,
         tot.subtotal,
         tot.descuento,
@@ -450,6 +557,7 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
         cambio,
         usuarioId,
         cotizacionId,
+        cliente ? cliente.id : null,
       ]
     );
     const documentoId = docRows[0].id;
@@ -457,8 +565,9 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     for (const i of preparados) {
       await client.query(
         `INSERT INTO documento_items
-           (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total, defecto, precio_lista)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+           (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total, defecto, precio_lista,
+            pendiente, color)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           documentoId,
           i.producto_id,
@@ -470,6 +579,8 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
           i.total,
           i.defecto,
           i.precio_lista,
+          i.pendiente,
+          i.color,
         ]
       );
 
@@ -562,6 +673,41 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
 
     const impedimento = puedeEditar(anterior, usuario);
     if (impedimento) throw new Error(impedimento);
+    const { rows: hechas } = await client.query(
+      'SELECT numero FROM entregas WHERE documento_id = $1 AND anulada = false ORDER BY numero',
+      [documentoId]
+    );
+    if (hechas.length) {
+      throw new Error(
+        `La factura ${anterior.numero} ya tiene material entregado (entrega N° ${hechas.map((h) => h.numero).join(', ')}). ` +
+          'Ya no se puede corregir; si hace falta, pide a la administración que anule esas entregas.'
+      );
+    }
+
+    // 0. Guardar cómo estaba, para poder ver después qué se cambió.
+    const { rows: itemsAntes } = await client.query(
+      'SELECT descripcion, color, cantidad, precio_unit, total FROM documento_items WHERE documento_id = $1 ORDER BY id',
+      [documentoId]
+    );
+    const { rows: pagosAntes } = await client.query(
+      'SELECT metodo, valor FROM documento_pagos WHERE documento_id = $1 ORDER BY id',
+      [documentoId]
+    );
+    await client.query(
+      `INSERT INTO documento_versiones (documento_id, version, datos, editado_por)
+       VALUES ($1, (SELECT COALESCE(MAX(version), 0) + 1 FROM documento_versiones WHERE documento_id = $1), $2, $3)`,
+      [
+        documentoId,
+        JSON.stringify({
+          cliente: anterior.cliente,
+          total: Number(anterior.total),
+          descuento: Number(anterior.descuento),
+          items: itemsAntes.map((i) => ({ ...i, cantidad: Number(i.cantidad), precio_unit: Number(i.precio_unit), total: Number(i.total) })),
+          pagos: pagosAntes.map((p) => ({ metodo: p.metodo, valor: Number(p.valor) })),
+        }),
+        usuario.id,
+      ]
+    );
 
     // 1. Deshacer: lo que la factura había descontado vuelve al inventario.
     if (anterior.tipo === 'factura') {
@@ -593,7 +739,10 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
     const stock = new Map();
     if (ids.length > 0) {
       const { rows } = await client.query(
-        'SELECT id, precio_costo, precio_venta, existencias, controla_stock, nombre FROM productos WHERE almacen_id = $1 AND id = ANY($2::int[])',
+        `SELECT p.id, p.precio_costo, p.precio_venta, p.existencias, p.controla_stock, p.nombre,
+                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+           FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+          WHERE p.almacen_id = $1 AND p.id = ANY($2::int[])`,
         [almacenId, ids]
       );
       for (const p of rows) {
@@ -603,6 +752,7 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
     }
 
     const preparados = items.map((i) => lineaDocumento(i, stock));
+    if (anterior.tipo === 'factura') await revisarNegativos(client, almacenId, preparados, stock);
 
     const tot = calcularTotales(preparados, cuerpo.descuento, cuerpo.iva);
     const costoTotal = preparados.reduce((acc, i) => acc + i.costo_unit * i.cantidad, 0);
@@ -611,14 +761,17 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
     const pagos = anterior.tipo === 'factura' && Array.isArray(cuerpo.pagos) ? cuerpo.pagos : [];
     const pagado = pagos.reduce((acc, p) => acc + (Number(p.valor) || 0), 0);
     const cambio = anterior.tipo === 'factura' ? Math.max(0, pagado - tot.total) : 0;
+    const cliente = await clienteDeLaVenta(client, { cuerpo, pagos, excluirDocumento: documentoId });
+    if (anterior.tipo !== 'factura') preparados.forEach((i) => (i.pendiente = 0));
+    if (anterior.tipo === 'factura') colores.revisarColores(preparados, stock);
 
     await client.query(
       `UPDATE documentos SET cliente = $1, m2 = $2, subtotal = $3, descuento = $4, iva = $5, total = $6,
               costo_total = $7, margen = $8, cambio = $9,
-              editado_en = now(), editado_por = $10, ediciones = ediciones + 1
+              editado_en = now(), editado_por = $10, ediciones = ediciones + 1, cliente_id = $12
        WHERE id = $11`,
       [
-        String(cuerpo.cliente || '').slice(0, 160),
+        cliente ? cliente.nombre : String(cuerpo.cliente || '').slice(0, 160),
         cuerpo.m2 ? Number(cuerpo.m2) : null,
         tot.subtotal,
         tot.descuento,
@@ -629,14 +782,16 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
         cambio,
         usuario.id,
         documentoId,
+        cliente ? cliente.id : null,
       ]
     );
 
     for (const i of preparados) {
       await client.query(
         `INSERT INTO documento_items
-           (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total, defecto, precio_lista)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+           (documento_id, producto_id, descripcion, detalle, cantidad, precio_unit, costo_unit, total, defecto, precio_lista,
+            pendiente, color)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           documentoId,
           i.producto_id,
@@ -648,6 +803,8 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
           i.total,
           i.defecto,
           i.precio_lista,
+          i.pendiente,
+          i.color,
         ]
       );
 
@@ -673,6 +830,21 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
         valor,
       ]);
     }
+
+    const resumenLineas = (lista) => lista.map((i) => `${Number(i.cantidad)} ${i.descripcion}`).join(', ');
+    await bitacora.anotar(client, {
+      usuarioId: usuario.id,
+      tipo: 'factura_corregida',
+      tabla: 'documentos',
+      registroId: documentoId,
+      almacenId: anterior.almacen_id,
+      etiqueta: `${anterior.tipo === 'factura' ? 'Factura' : 'Cotización'} ${anterior.numero}`,
+      cambios: {
+        texto:
+          `Antes: $ ${Number(anterior.total).toLocaleString('es-CO')} (${resumenLineas(itemsAntes)}). ` +
+          `Ahora: $ ${Number(tot.total).toLocaleString('es-CO')} (${resumenLineas(preparados)}).`,
+      },
+    });
 
     await client.query('COMMIT');
     return { id: documentoId, numero: anterior.numero };
@@ -716,8 +888,10 @@ router.get('/cotizar', async (req, res) => {
   const [almacen, productos] = await Promise.all([
     cargarAlmacen(almacenId),
     pool.query(
-      `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
-       FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
+      `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+       FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
     ),
   ]);
@@ -807,12 +981,15 @@ router.get('/documentos', async (req, res) => {
               (SELECT string_agg(p.metodo || ': ' || to_char(p.valor,'FM999G999G999'), ', ')
                  FROM documento_pagos p WHERE p.documento_id = d.id) AS pagos,
               (SELECT COUNT(DISTINCT p.metodo) FROM documento_pagos p WHERE p.documento_id = d.id) AS formas,
+              (SELECT COALESCE(SUM(i.pendiente),0) FROM documento_items i WHERE i.documento_id = d.id) AS pendiente,
+              EXISTS (SELECT 1 FROM documento_pagos p WHERE p.documento_id = d.id AND p.metodo ~* 'cr[eé]dito') AS a_credito,
               -- En qué facturas terminó una cotización (las anuladas no cuentan)…
               (SELECT json_agg(json_build_object('id', f.id, 'numero', f.numero) ORDER BY f.id)
                  FROM documentos f
                 WHERE f.cotizacion_id = d.id AND f.tipo = 'factura' AND f.anulada = false) AS facturas_hechas,
               -- …y de qué cotización salió una factura.
-              (SELECT c.numero FROM documentos c WHERE c.id = d.cotizacion_id) AS cotizacion_numero
+              (SELECT c.numero FROM documentos c WHERE c.id = d.cotizacion_id) AS cotizacion_numero,
+              (SELECT s.motivo FROM solicitudes_anulacion s WHERE s.documento_id = d.id AND s.estado = 'pendiente') AS solicitud_anulacion
        FROM documentos d LEFT JOIN usuarios u ON u.id = d.registrado_por
        WHERE d.almacen_id = $1 AND d.tipo = $3 ${condicionFecha}
          ${filtro ? 'AND ' + filtro.condicion : ''}
@@ -946,8 +1123,10 @@ router.get('/documentos/:id/editar', async (req, res) => {
   const [almacen, productos] = await Promise.all([
     cargarAlmacen(almacenId),
     pool.query(
-      `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
-       FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
+      `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+       FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
     ),
   ]);
@@ -968,8 +1147,12 @@ router.get('/documentos/:id/editar', async (req, res) => {
       defecto: i.defecto || null,
       cantidad: Number(i.cantidad),
       precio: Number(i.precio_unit),
+      lleva: Number(i.cantidad) - Number(i.pendiente || 0),
+      color: i.color || '',
     })),
     pagos: pagos.map((p) => ({ metodo: p.metodo, valor: Number(p.valor) })),
+    pendiente: items.some((i) => Number(i.pendiente) > 0),
+    clienteSel: doc.cliente_id ? fichaCliente(await clientes.cargar(pool, doc.cliente_id)) : null,
   };
 
   const comunes = {
@@ -1024,6 +1207,12 @@ router.post('/documentos/:id/pagos', async (req, res) => {
     }
     if (metodos.length === 0) throw new Error('Escribe al menos una forma de pago con su valor.');
 
+    const aCredito = metodos.filter((p) => clientes.esCredito(p.metodo)).reduce((t, p) => t + p.valor, 0);
+    if (aCredito > 0) {
+      if (!doc.cliente_id) throw new Error('Para pasar una factura a crédito, la factura debe tener un cliente registrado.');
+      await client.query('SELECT id FROM clientes WHERE id = $1 FOR UPDATE', [doc.cliente_id]);
+      await clientes.validarCredito(client, { clienteId: doc.cliente_id, valor: aCredito, excluirDocumento: doc.id });
+    }
     const pagado = metodos.reduce((a, p) => a + p.valor, 0);
     if (pagado + 0.01 < Number(doc.total)) {
       throw new Error(`Los pagos suman ${pagado.toLocaleString('es-CO')} y la factura es de ${Number(doc.total).toLocaleString('es-CO')}.`);
@@ -1051,45 +1240,79 @@ router.post('/documentos/:id/pagos', async (req, res) => {
   }
 });
 
+// Para volver a la misma lista (el día o la búsqueda que estaba viendo).
+function volverA(req) {
+  const q = {};
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(req.body.fecha || ''))) q.fecha = req.body.fecha;
+  if (req.body.q) q.q = String(req.body.q).slice(0, 60);
+  return q;
+}
+
 router.post('/documentos/:id/anular', async (req, res) => {
-  const almacenId = req.session.usuario.almacenId;
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    const { rows } = await client.query(
-      `SELECT * FROM documentos WHERE id = $1 AND almacen_id = $2 AND tipo = 'factura' AND anulada = false`,
-      [req.params.id, almacenId]
-    );
-    if (rows.length === 0) throw new Error('Factura no encontrada o ya anulada.');
-
-    // Devolver al inventario lo que se había descontado.
-    const { rows: items } = await client.query(
-      'SELECT producto_id, cantidad FROM documento_items WHERE documento_id = $1 AND producto_id IS NOT NULL',
-      [req.params.id]
-    );
-    for (const i of items) {
-      await client.query(
-        'UPDATE productos SET existencias = existencias + $1 WHERE id = $2 AND controla_stock = true',
-        [i.cantidad, i.producto_id]
-      );
-      await client.query(
-        `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, documento_id, nota, registrado_por)
-         VALUES ($1,'anulacion',$2,$3,'Factura anulada',$4)`,
-        [i.producto_id, i.cantidad, req.params.id, req.session.usuario.id]
-      );
-    }
-
-    await client.query('UPDATE documentos SET anulada = true, margen = 0, costo_total = 0 WHERE id = $1', [
-      req.params.id,
-    ]);
-    await client.query('COMMIT');
-    res.redirect('/almacen/documentos?ok=' + encodeURIComponent('Factura anulada.'));
+    const r = await anulaciones.anularOSolicitar(pool, {
+      documentoId: Number(req.params.id),
+      almacenId: req.session.usuario.almacenId,
+      motivo: req.body.motivo,
+      usuario: req.session.usuario,
+    });
+    const msg = r.anulada
+      ? `Factura ${r.numero} anulada.`
+      : `La factura ${r.numero} no es de hoy: se pidió la anulación y queda esperando que la jefa o el administrador la apruebe.`;
+    res.redirect('/almacen/documentos?' + new URLSearchParams({ ...volverA(req), ok: msg }));
   } catch (err) {
-    await client.query('ROLLBACK');
-    res.redirect('/almacen/documentos?error=' + encodeURIComponent(err.message));
-  } finally {
-    client.release();
+    res.redirect('/almacen/documentos?' + new URLSearchParams({ ...volverA(req), error: err.message }));
   }
+});
+
+// ============================ DEVOLUCIONES DE VENTA ============================
+
+router.get('/documentos/:id(\\d+)/devolucion', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const f = await devoluciones.cargarFactura(pool, { almacenId, documentoId: Number(req.params.id) });
+  if (!f || f.doc.anulada) return res.status(404).render('404');
+  const almacen = await cargarAlmacen(almacenId);
+  res.render('almacen/devolucion', {
+    almacen,
+    ...f,
+    metodos: devoluciones.METODOS.filter((m) => m !== 'Crédito' || (f.doc.a_credito && f.doc.cliente_id)),
+    metodoTexto: devoluciones.METODO_TEXTO,
+    error: req.query.error || null,
+    activo: 'documentos',
+  });
+});
+
+router.post('/documentos/:id(\\d+)/devolucion', async (req, res) => {
+  const lineas = Object.keys(req.body)
+    .filter((k) => /^cant_\d+$/.test(k))
+    .map((k) => ({ item_id: Number(k.slice(5)), cantidad: req.body[k], a_inventario: req.body['danado_' + k.slice(5)] ? 'no' : 'si' }));
+  try {
+    const r = await devoluciones.registrar(pool, {
+      almacenId: req.session.usuario.almacenId,
+      documentoId: Number(req.params.id),
+      lineas,
+      metodo: req.body.metodo,
+      motivo: req.body.motivo,
+      usuarioId: req.session.usuario.id,
+      fecha: hoyISO(),
+    });
+    res.redirect(`/almacen/devoluciones/${r.id}?nueva=1`);
+  } catch (err) {
+    res.redirect(`/almacen/documentos/${req.params.id}/devolucion?error=` + encodeURIComponent(err.message));
+  }
+});
+
+router.get('/devoluciones/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const d = await devoluciones.cargar(pool, { id: Number(req.params.id), almacenIds: [almacenId] });
+  if (!d) return res.status(404).render('404');
+  res.render('almacen/devolucion_ver', {
+    almacen: await cargarAlmacen(almacenId),
+    ...d,
+    metodoTexto: devoluciones.METODO_TEXTO,
+    nueva: req.query.nueva === '1',
+    activo: 'documentos',
+  });
 });
 
 // ============================ PRODUCTOS / INVENTARIO ============================
@@ -1124,8 +1347,10 @@ router.get('/rapidos', async (req, res) => {
     cargarAlmacen(almacenId),
     listarRapidos(pool, almacenId),
     pool.query(
-      `SELECT id, nombre, unidad, precio_venta, existencias, controla_stock
-       FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
+      `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+       FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
+       WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
     ),
   ]);
@@ -1212,21 +1437,36 @@ async function resumenCaja(almacenId, fecha) {
     ),
     pool.query('SELECT * FROM gastos WHERE almacen_id = $1 AND fecha = $2 ORDER BY creado_en', [almacenId, fecha]),
   ]);
+  const abonos = await clientes.abonosDelDia(pool, { almacenId, fecha });
 
   const total = facturas.rows.reduce((acc, f) => acc + Number(f.total), 0);
-  const totalGastos = gastos.rows.reduce((acc, g) => acc + Number(g.valor), 0);
-  const efectivo = metodos.rows
+  const totalGastos = gastos.rows.filter((g) => !g.anulado).reduce((acc, g) => acc + Number(g.valor), 0);
+  // Lo vendido a crédito no entra a la caja; los abonos de clientes sí, por su forma de pago.
+  const efectivoVentas = metodos.rows
     .filter((m) => /efectivo/i.test(m.metodo))
     .reduce((acc, m) => acc + Number(m.valor), 0);
+  const efectivoAbonos = abonos.filter((a) => /efectivo/i.test(a.metodo)).reduce((t, a) => t + a.valor, 0);
+  // Devoluciones a clientes: lo devuelto en efectivo sale del cajón.
+  const devueltas = await devoluciones.delDia(pool, { almacenId, fecha });
+  const devueltoEfectivo = devueltas.filter((d) => d.metodo === 'Efectivo').reduce((t, d) => t + d.valor, 0);
+  const efectivo = efectivoVentas + efectivoAbonos - devueltoEfectivo;
+  const credito = metodos.rows.filter((m) => clientes.esCredito(m.metodo)).reduce((t, m) => t + Number(m.valor), 0);
 
   return {
+    devoluciones: devueltas,
+    devueltoEfectivo,
+    totalDevuelto: devueltas.reduce((t, d) => t + d.valor, 0),
     facturas: facturas.rows,
-    metodos: metodos.rows.map((m) => ({ metodo: m.metodo, valor: Number(m.valor) })),
+    metodos: metodos.rows.map((m) => ({ metodo: m.metodo, valor: Number(m.valor), credito: clientes.esCredito(m.metodo) })),
     gastos: gastos.rows,
+    abonos,
+    totalAbonos: abonos.reduce((t, a) => t + a.valor, 0),
     cantidad: facturas.rows.length,
     total,
     totalGastos,
     efectivo,
+    efectivoAbonos,
+    credito,
     entregar: efectivo - totalGastos,
   };
 }
@@ -1300,19 +1540,32 @@ router.post('/gastos', async (req, res) => {
   if (!concepto || !concepto.trim() || !val || val <= 0) {
     return res.redirect(`/almacen/caja?fecha=${fecha || hoyISO()}`);
   }
+  // La caja registra gastos solo del día: así nadie cambia el cierre de un día pasado.
   await pool.query(
     `INSERT INTO gastos (almacen_id, fecha, concepto, categoria, valor, registrado_por)
      VALUES ($1,$2,$3,$4,$5,$6)`,
-    [almacenId, fecha || hoyISO(), concepto.trim(), (categoria || '').trim() || null, val, req.session.usuario.id]
+    [almacenId, hoyISO(), concepto.trim().slice(0, 200), (categoria || '').trim().slice(0, 60) || null, val, req.session.usuario.id]
   );
-  res.redirect(`/almacen/caja?fecha=${fecha || hoyISO()}&ok=` + encodeURIComponent('Gasto registrado.'));
+  res.redirect(`/almacen/caja?fecha=${hoyISO()}&ok=` + encodeURIComponent('Gasto registrado.'));
 });
 
-router.post('/gastos/:id/eliminar', async (req, res) => {
+// Los gastos no se borran: se anulan, con motivo, y solo los del día.
+router.post('/gastos/:id/anular', async (req, res) => {
   const almacenId = req.session.usuario.almacenId;
-  const fecha = req.body.fecha || hoyISO();
-  await pool.query('DELETE FROM gastos WHERE id = $1 AND almacen_id = $2', [req.params.id, almacenId]);
-  res.redirect(`/almacen/caja?fecha=${fecha}&ok=` + encodeURIComponent('Gasto eliminado.'));
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(req.body.fecha || '') ? req.body.fecha : hoyISO();
+  const motivo = String(req.body.motivo || '').trim().slice(0, 200);
+  if (motivo.length < 3) {
+    return res.redirect(`/almacen/caja?fecha=${fecha}&error=` + encodeURIComponent('Escribe por qué se anula el gasto.'));
+  }
+  const { rowCount } = await pool.query(
+    `UPDATE gastos SET anulado = true, anulado_por = $3, anulado_en = now(), anulado_motivo = $4
+      WHERE id = $1 AND almacen_id = $2 AND anulado = false AND fecha = $5`,
+    [req.params.id, almacenId, req.session.usuario.id, motivo, hoyISO()]
+  );
+  res.redirect(
+    `/almacen/caja?fecha=${fecha}&` +
+      (rowCount ? 'ok=' + encodeURIComponent('Gasto anulado.') : 'error=' + encodeURIComponent('Solo se anulan los gastos de hoy.'))
+  );
 });
 
 // ============================ VENTAS EN ESPERA ============================
@@ -1404,7 +1657,8 @@ router.get('/productos/excel', async (req, res) => {
   const [almacen, productos] = await Promise.all([
     cargarAlmacen(almacenId),
     pool.query(
-      `SELECT nombre, unidad, precio_venta, existencias, controla_stock
+      `SELECT nombre, unidad, precio_venta, existencias, controla_stock, COALESCE((SELECT SUM(i.pendiente) FROM documento_items i JOIN documentos d ON d.id = i.documento_id
+                  WHERE i.producto_id = productos.id AND i.pendiente > 0 AND d.tipo = 'factura' AND d.anulada = false), 0) AS por_entregar
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [almacenId]
     ),
@@ -1416,6 +1670,12 @@ router.get('/productos/excel', async (req, res) => {
   res.send(inventarioExcel(productos.rows, { conCosto: false }));
 });
 
+// Los almacenes ya no cargan inventario por Excel: se anota producto por producto.
+router.post(['/productos/importar', '/productos/importar/aplicar', '/bodega/importar', '/bodega/importar/aplicar'], (req, res) => {
+  const volver = req.path.startsWith('/bodega') ? '/almacen/bodega' : '/almacen/productos';
+  res.redirect(volver + '?error=' + encodeURIComponent('Las cargas grandes las hace inventario o la administración. Aquí se anota lo que entra producto por producto.'));
+});
+
 router.post('/productos/importar', subida.single('archivo'), async (req, res) => {
   const almacenId = req.session.usuario.almacenId;
   if (!req.file) {
@@ -1424,7 +1684,7 @@ router.post('/productos/importar', subida.single('archivo'), async (req, res) =>
 
   let revision;
   try {
-    revision = await revisarInventario(pool, almacenId, req.file.buffer);
+    revision = await revisarInventario(pool, almacenId, req.file.buffer, { soloExistentes: res.locals.catalogoGeneral });
   } catch (err) {
     return res.redirect(
       '/almacen/productos?error=' + encodeURIComponent('No pude leer el archivo. ¿Es un Excel (.xlsx) o un CSV?')
@@ -1459,7 +1719,8 @@ router.post('/productos/importar/aplicar', async (req, res) => {
   }
 
   try {
-    const { creados, actualizados } = await aplicarInventario(pool, {
+    const { creados, actualizados, omitidos } = await aplicarInventario(pool, {
+      soloExistentes: await catalogoActivo(pool),
       usuarioId: req.session.usuario.id,
       almacenId,
       filas,
@@ -1468,7 +1729,7 @@ router.post('/productos/importar/aplicar', async (req, res) => {
     });
     res.redirect(
       '/almacen/productos?ok=' +
-        encodeURIComponent(`Listo: ${creados} producto(s) nuevo(s) y ${actualizados} actualizado(s).`)
+        encodeURIComponent(`Listo: ${creados} producto(s) nuevo(s) y ${actualizados} actualizado(s).` + (omitidos ? ` ${omitidos} no están en el catálogo y se omitieron.` : ''))
     );
   } catch (err) {
     console.error('Error importando inventario del almacén:', err);
@@ -1523,7 +1784,8 @@ montarCatalogo({
 
 router.get('/bodega/excel', conBodega, async (req, res) => {
   const productos = await pool.query(
-    `SELECT nombre, unidad, precio_venta, existencias, controla_stock
+    `SELECT nombre, unidad, precio_venta, existencias, controla_stock, COALESCE((SELECT SUM(i.pendiente) FROM documento_items i JOIN documentos d ON d.id = i.documento_id
+                  WHERE i.producto_id = productos.id AND i.pendiente > 0 AND d.tipo = 'factura' AND d.anulada = false), 0) AS por_entregar
      FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
     [req.bodega.id]
   );
@@ -1538,7 +1800,7 @@ router.post('/bodega/importar', conBodega, subida.single('archivo'), async (req,
 
   let revision;
   try {
-    revision = await revisarInventario(pool, req.bodega.id, req.file.buffer);
+    revision = await revisarInventario(pool, req.bodega.id, req.file.buffer, { soloExistentes: res.locals.catalogoGeneral });
   } catch (err) {
     return res.redirect('/almacen/bodega?error=' + encodeURIComponent('No pude leer el archivo.'));
   }
@@ -1569,7 +1831,8 @@ router.post('/bodega/importar/aplicar', conBodega, async (req, res) => {
     return res.redirect('/almacen/bodega?error=' + encodeURIComponent('Se perdió la vista previa.'));
   }
   try {
-    const { creados, actualizados } = await aplicarInventario(pool, {
+    const { creados, actualizados, omitidos } = await aplicarInventario(pool, {
+      soloExistentes: await catalogoActivo(pool),
       usuarioId: req.session.usuario.id,
       almacenId: req.bodega.id,
       filas,
@@ -1577,7 +1840,7 @@ router.post('/bodega/importar/aplicar', conBodega, async (req, res) => {
       conCosto: false,
     });
     res.redirect(
-      '/almacen/bodega?ok=' + encodeURIComponent(`Listo: ${creados} nuevo(s) y ${actualizados} actualizado(s).`)
+      '/almacen/bodega?ok=' + encodeURIComponent(`Listo: ${creados} nuevo(s) y ${actualizados} actualizado(s).` + (omitidos ? ` ${omitidos} no están en el catálogo y se omitieron.` : ''))
     );
   } catch (err) {
     res.redirect('/almacen/bodega?error=' + encodeURIComponent('No se pudo guardar: ' + err.message));
@@ -1596,8 +1859,10 @@ router.get('/bodega/traslados', conBodega, async (req, res) => {
     ),
     listarTraslados(pool, { almacenId: req.bodega.id, limite: 300 }),
   ]);
+  const llegandoBodega = await porRecibir(pool, [req.bodega.id]);
 
   res.render('almacen/bodega_traslados', {
+    porRecibir: llegandoBodega,
     almacen,
     bodega: req.bodega,
     destinos: destinos.rows,
@@ -1699,12 +1964,14 @@ router.get('/traslados', async (req, res) => {
     ),
     listarTraslados(pool, { almacenId, limite: 300 }),
   ]);
+  const llegando = await porRecibir(pool, [almacenId]);
 
   const proximo = await pool.query('SELECT COALESCE(MAX(numero),0) + 1 AS n FROM traslados WHERE origen_id = $1', [
     almacenId,
   ]);
 
   res.render('almacen/traslados', {
+    porRecibir: llegando,
     almacen,
     destinos: destinos.rows,
     productos: productos.rows,
@@ -1730,6 +1997,38 @@ router.post('/traslados', express.json({ limit: '256kb' }), async (req, res) => 
   } catch (err) {
     console.error('Error al trasladar:', err);
     res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Recibir un traslado: el almacén (o su bodega) cuenta lo que llegó y lo confirma.
+async function idsPropios(req) {
+  const b = await bodegaDe(req.session.usuario.almacenId);
+  return [req.session.usuario.almacenId].concat(b ? [b.id] : []);
+}
+
+router.get('/traslados/:id(\\d+)/recibir', async (req, res) => {
+  const ids = await idsPropios(req);
+  const datos = await cargarTraslado(pool, Number(req.params.id), ids);
+  if (!datos || !ids.includes(datos.traslado.destino_id)) return res.status(404).render('404');
+  res.render('traslado_recibir', {
+    ...datos,
+    accion: `/almacen/traslados/${req.params.id}/recibir`,
+    volver: datos.traslado.destino_id === req.session.usuario.almacenId ? '/almacen/traslados' : '/almacen/bodega/traslados',
+    error: req.query.error || null,
+    activo: 'traslados',
+  });
+});
+
+router.post('/traslados/:id(\\d+)/recibir', async (req, res) => {
+  const ids = await idsPropios(req);
+  const recibidos = {};
+  for (const [k, v] of Object.entries(req.body)) if (/^recibido_\d+$/.test(k)) recibidos[k.slice(9)] = v;
+  try {
+    const r = await recibirTraslado(pool, { trasladoId: Number(req.params.id), almacenIds: ids, recibidos, nota: req.body.nota, usuarioId: req.session.usuario.id });
+    const volver = req.body.volver === '/almacen/bodega/traslados' ? '/almacen/bodega/traslados' : '/almacen/traslados';
+    res.redirect(volver + '?ok=' + encodeURIComponent(r.faltas.length ? `Traslado ${r.numero} recibido con diferencias: ${r.faltas.join('; ')}.` : `Traslado ${r.numero} recibido completo.`));
+  } catch (err) {
+    res.redirect(`/almacen/traslados/${req.params.id}/recibir?error=` + encodeURIComponent(err.message));
   }
 });
 
@@ -1762,6 +2061,231 @@ router.get('/traslados/imprimir/:id', async (req, res) => {
     fechaTexto: fechaTexto(datos.traslado.fecha),
     volver: '/almacen/traslados',
     auto: req.query.auto !== '0',
+  });
+});
+
+// ============================ COLORES ============================
+// Cada almacén arma la lista de colores de sus láminas, WPC, UV… según lo que tiene.
+
+router.get('/colores', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const [almacen, lista] = await Promise.all([cargarAlmacen(almacenId), colores.productosConColor(pool, almacenId)]);
+  res.render('almacen/colores', {
+    almacen,
+    lista,
+    activo: 'productos',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.post('/colores/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  try {
+    const datos = { almacenId, productoId: Number(req.params.id), color: req.body.color };
+    const r = req.body.accion === 'quitar' ? await colores.quitarColor(pool, datos) : await colores.agregarColor(pool, datos);
+    if (pideJson(req)) return res.json({ ok: true, colores: r.colores, color: r.color || null });
+    res.redirect(`/almacen/colores?ok=` + encodeURIComponent(`Colores de ${r.producto.nombre}: ${r.colores.join(', ') || 'ninguno'}.`) + `#p${req.params.id}`);
+  } catch (err) {
+    if (pideJson(req)) return res.status(400).json({ ok: false, error: err.message });
+    res.redirect('/almacen/colores?error=' + encodeURIComponent(err.message));
+  }
+});
+
+// ============================ ENTREGAS DE MATERIAL PENDIENTE ============================
+// Facturas que quedaron con material por entregar. Cada entrega (total o parcial) queda
+// numerada con quién recibió. Solo la administración anula una entrega.
+
+function metodosDelAlmacen(almacen) {
+  return (almacen.metodos_pago || 'Efectivo,Transferencia')
+    .split(',')
+    .map((m) => m.trim())
+    .filter((m) => m && !clientes.esCredito(m));
+}
+
+router.get('/entregas', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const ver = req.query.ver === 'hechas' ? 'hechas' : 'pendientes';
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  const [almacen, pendientes, hechas] = await Promise.all([
+    cargarAlmacen(almacenId),
+    ver === 'pendientes' ? entregas.facturasPendientes(pool, { almacenId, buscar: q }) : [],
+    ver === 'hechas' ? entregas.listarEntregas(pool, { almacenIds: [almacenId], limite: 500 }) : [],
+  ]);
+  res.render('almacen/entregas', {
+    almacen,
+    ver,
+    q,
+    pendientes,
+    hechas,
+    activo: 'entregas',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.get('/entregas/factura/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const datos = await entregas.cargarFactura(pool, { almacenId, documentoId: req.params.id });
+  if (!datos) return res.status(404).render('404');
+  res.render('almacen/entrega_factura', {
+    almacen: await cargarAlmacen(almacenId),
+    ...datos,
+    activo: 'entregas',
+    error: req.query.error || null,
+  });
+});
+
+router.post('/entregas/factura/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  try {
+    const lineas = Object.keys(req.body)
+      .filter((k) => /^item_\d+$/.test(k))
+      .map((k) => ({ item_id: Number(k.slice(5)), cantidad: Number(String(req.body[k]).replace(',', '.')) || 0 }));
+    const r = await entregas.registrarEntrega(pool, {
+      almacenId,
+      documentoId: Number(req.params.id),
+      lineas,
+      recibe: req.body.recibe,
+      nota: req.body.nota,
+      usuarioId: req.session.usuario.id,
+    });
+    res.redirect(`/almacen/entregas/${r.id}?nueva=1`);
+  } catch (err) {
+    res.redirect(`/almacen/entregas/factura/${req.params.id}?error=` + encodeURIComponent(err.message));
+  }
+});
+
+router.get('/entregas/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const datos = await entregas.cargarEntrega(pool, { entregaId: req.params.id, almacenIds: [almacenId] });
+  if (!datos) return res.status(404).render('404');
+  res.render('almacen/entrega', {
+    almacen: await cargarAlmacen(almacenId),
+    ...datos,
+    hora: horaTexto(datos.entrega.creado_en),
+    fecha: fechaTexto(kardex.iso(datos.entrega.creado_en)),
+    nueva: req.query.nueva === '1',
+    activo: 'entregas',
+  });
+});
+
+// ============================ CLIENTES Y CRÉDITO ============================
+// El almacén crea clientes, pide crédito y recibe abonos. Solo un administrador autoriza
+// el crédito (desde Clientes en administración).
+
+router.get('/clientes/buscar', async (req, res) => {
+  const lista = await clientes.buscar(pool, { q: req.query.q, limite: 10 });
+  res.json(lista.map(fichaCliente));
+});
+
+router.get('/clientes', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  const filtro = ['deben', 'credito'].includes(req.query.filtro) ? req.query.filtro : '';
+  const [almacen, lista] = await Promise.all([
+    cargarAlmacen(almacenId),
+    q || filtro ? clientes.listar(pool, { q, filtro }) : clientes.listar(pool, { filtro: 'deben' }),
+  ]);
+  res.render('almacen/clientes', {
+    almacen,
+    lista: lista.slice(0, 300),
+    q,
+    filtro: q || filtro ? filtro : 'deben',
+    activo: 'clientes',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.post('/clientes', async (req, res) => {
+  try {
+    const id = await clientes.crear(pool, {
+      ...req.body,
+      almacenId: req.session.usuario.almacenId,
+      usuarioId: req.session.usuario.id,
+    });
+    if (pideJson(req)) return res.json({ ok: true, cliente: fichaCliente(await clientes.cargar(pool, id)) });
+    res.redirect(`/almacen/clientes/${id}?ok=` + encodeURIComponent('Cliente creado.'));
+  } catch (err) {
+    if (pideJson(req)) return res.status(400).json({ ok: false, error: err.message });
+    res.redirect('/almacen/clientes?error=' + encodeURIComponent(err.message));
+  }
+});
+
+router.get('/clientes/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const [almacen, cuenta] = await Promise.all([cargarAlmacen(almacenId), clientes.estadoDeCuenta(pool, req.params.id)]);
+  if (!cuenta) return res.status(404).render('404');
+  res.render('almacen/cliente', {
+    almacen,
+    ...cuenta,
+    metodos: metodosDelAlmacen(almacen),
+    hoy: hoyISO(),
+    activo: 'clientes',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.post('/clientes/:id(\\d+)/editar', async (req, res) => {
+  const volver = `/almacen/clientes/${req.params.id}`;
+  try {
+    await clientes.editar(pool, Number(req.params.id), req.body);
+    res.redirect(volver + '?ok=' + encodeURIComponent('Datos del cliente guardados.'));
+  } catch (err) {
+    res.redirect(volver + '?error=' + encodeURIComponent(err.message));
+  }
+});
+
+router.post('/clientes/:id(\\d+)/solicitar', async (req, res) => {
+  const volver = `/almacen/clientes/${req.params.id}`;
+  try {
+    await clientes.solicitarCredito(pool, {
+      clienteId: Number(req.params.id),
+      cupo: req.body.cupo,
+      nota: req.body.nota,
+      usuarioId: req.session.usuario.id,
+    });
+    res.redirect(volver + '?ok=' + encodeURIComponent('Solicitud enviada. Un administrador debe autorizar el crédito antes de venderle a crédito.'));
+  } catch (err) {
+    res.redirect(volver + '?error=' + encodeURIComponent(err.message));
+  }
+});
+
+router.post('/clientes/:id(\\d+)/abonos', async (req, res) => {
+  const volver = `/almacen/clientes/${req.params.id}`;
+  try {
+    const almacen = await cargarAlmacen(req.session.usuario.almacenId);
+    if (!metodosDelAlmacen(almacen).includes(String(req.body.metodo || ''))) throw new Error('Escoge cómo pagó el abono.');
+    const r = await clientes.registrarAbono(pool, {
+      clienteId: Number(req.params.id),
+      almacenId: almacen.id,
+      valor: req.body.valor,
+      metodo: req.body.metodo,
+      nota: req.body.nota,
+      fecha: hoyISO(),
+      usuarioId: req.session.usuario.id,
+    });
+    res.redirect(`/almacen/abonos/${r.id}?nuevo=1`);
+  } catch (err) {
+    res.redirect(volver + '?error=' + encodeURIComponent(err.message));
+  }
+});
+
+router.get('/abonos/:id(\\d+)', async (req, res) => {
+  const almacenId = req.session.usuario.almacenId;
+  const abono = await clientes.cargarAbono(pool, { abonoId: req.params.id, almacenIds: [almacenId] });
+  if (!abono) return res.status(404).render('404');
+  const c = await clientes.cargar(pool, abono.cliente_id);
+  res.render('almacen/abono', {
+    almacen: await cargarAlmacen(almacenId),
+    abono,
+    saldo: c.saldo,
+    hora: horaTexto(abono.creado_en),
+    fecha: fechaTexto(abono.fecha),
+    nuevo: req.query.nuevo === '1',
+    activo: 'clientes',
   });
 });
 
@@ -1921,10 +2445,11 @@ router.get('/caja/imprimir', async (req, res) => {
 async function cargarImpresion(almacenId, documentoId) {
   const { rows } = await pool.query(
     `SELECT d.*, a.nombre AS almacen_nombre, a.encabezado, a.direccion, a.nit, a.telefono, a.nota, a.papel,
-            u.nombre AS vendedor
+            u.nombre AS vendedor, cl.documento AS cliente_documento, cl.telefono AS cliente_telefono
      FROM documentos d
      JOIN almacenes a ON a.id = d.almacen_id
      LEFT JOIN usuarios u ON u.id = d.registrado_por
+     LEFT JOIN clientes cl ON cl.id = d.cliente_id
      WHERE d.id = $1 AND d.almacen_id = $2`,
     [documentoId, almacenId]
   );

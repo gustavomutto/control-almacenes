@@ -87,6 +87,8 @@
           <tr<%= d.anulada ? ' class="anulada"' : '' %>>
             <td>
               <%= d.numero %><%= d.anulada ? ' (anulada)' : '' %>
+              <% if (!d.anulada && Number(d.pendiente) > 0) { %><a class="etiqueta pend" href="/almacen/entregas/factura/<%= d.id %>" title="Material por entregar">por entregar</a><% } %>
+              <% if (d.a_credito) { %><small class="etiqueta cred-solicitado">crédito</small><% } %>
               <% if (tipo === 'factura' && Number(d.formas) > 1) { %><small class="etiqueta">mixta</small><% } %>
               <% if (q) { %><br><small class="ayuda" style="margin:0"><%= fechaISO(d.fecha) %></small><% } %>
               <% if (tipo === 'factura' && d.cotizacion_numero) { %>
@@ -101,12 +103,12 @@
                   <input type="hidden" name="fecha" value="<%= fecha %>">
                   <input type="hidden" name="pago" value="<%= pago %>">
                   <select name="metodo_1">
-                    <% metodos.forEach(m => { %><option <%= (d.pagos || '').startsWith(m) ? 'selected' : '' %>><%= m %></option><% }) %>
+                    <% (d.cliente_id ? metodos.concat(['Crédito']) : metodos).forEach(m => { %><option <%= (d.pagos || '').startsWith(m) ? 'selected' : '' %>><%= m %></option><% }) %>
                   </select>
                   <input class="in n" type="number" name="valor_1" min="0" step="1" value="<%= Math.round(Number(d.total)) %>">
                   <select name="metodo_2">
                     <option value="">— y algo más…</option>
-                    <% metodos.forEach(m => { %><option><%= m %></option><% }) %>
+                    <% (d.cliente_id ? metodos.concat(['Crédito']) : metodos).forEach(m => { %><option><%= m %></option><% }) %>
                   </select>
                   <input class="in n" type="number" name="valor_2" min="0" step="1" placeholder="0">
                   <button class="btn linea mini" type="submit">Guardar pago</button>
@@ -136,11 +138,20 @@
                 <a class="btn linea mini" href="/almacen/documentos/<%= d.id %>/editar">Editar</a>
               <% } %>
               <% if (tipo === 'factura' && !d.anulada) { %>
-                <form method="post" action="/almacen/documentos/<%= d.id %>/anular" style="display:inline"
-                      onsubmit="return confirm('¿Anular esta factura? El inventario se devuelve.')">
-                  <button class="btn peligro mini" type="submit">Anular</button>
-                </form>
+                <a class="btn linea mini" href="/almacen/documentos/<%= d.id %>/devolucion">Devolución</a>
+                <% if (d.solicitud_anulacion) { %>
+                  <span class="estado-sol pendiente" title="<%= d.solicitud_anulacion %>">Anulación pedida</span>
+                <% } else { %>
+                  <form method="post" action="/almacen/documentos/<%= d.id %>/anular" class="form-anular" style="display:inline"
+                        data-numero="<%= d.numero %>" data-hoy="<%= fechaISO(d.fecha) === hoy ? '1' : '' %>">
+                    <input type="hidden" name="motivo">
+                    <input type="hidden" name="fecha" value="<%= fecha %>">
+                    <input type="hidden" name="q" value="<%= q %>">
+                    <button class="btn peligro mini" type="submit"><%= fechaISO(d.fecha) === hoy ? 'Anular' : 'Pedir anular' %></button>
+                  </form>
+                <% } %>
               <% } %>
+              <% if (d.anulada && d.anulada_motivo) { %><small class="ayuda" style="margin:0;display:block">Anulada: <%= d.anulada_motivo %></small><% } %>
               <% if (d.ediciones > 0) { %><small class="ayuda" style="margin:0">editada <%= d.ediciones %> vez(ces)</small><% } %>
             </td>
           </tr>
@@ -160,5 +171,23 @@
     </table>
   </div>
 </main>
+<script>
+  // Anular pide el motivo. Si la factura no es de hoy, queda como solicitud para la jefa o el administrador.
+  document.querySelectorAll('.form-anular').forEach((f) => {
+    f.addEventListener('submit', (e) => {
+      const hoy = f.dataset.hoy === '1';
+      const motivo = prompt(
+        (hoy ? '¿Por qué se anula la factura ' : 'La factura ' + f.dataset.numero + ' no es de hoy: la anulación la aprueba la jefa o el administrador.\n¿Por qué se debe anular la factura ') +
+          (hoy ? f.dataset.numero : '') + '?\n(El inventario se devuelve.)'
+      );
+      if (!motivo || motivo.trim().length < 5) {
+        e.preventDefault();
+        if (motivo !== null) alert('Escribe el motivo (al menos 5 letras).');
+        return;
+      }
+      f.motivo.value = motivo.trim();
+    });
+  });
+</script>
 </body>
 </html>

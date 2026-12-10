@@ -1,0 +1,29 @@
+<%- include('../partials/head', { titulo: 'Devolución N° ' + devolucion.numero }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (nueva) { %><div class="mensaje ok no-print">Devolución registrada.<%= devolucion.metodo === 'Efectivo' ? ' Entrega el efectivo al cliente: ya se restó de la caja de hoy.' : '' %></div><% } %>
+  <p class="no-print" style="margin:0 0 10px"><a href="/almacen/documentos?fecha=<%= fechaISO(devolucion.factura_fecha) %>">← Facturas</a> ·
+    <a href="#" onclick="window.print();return false">Imprimir</a></p>
+  <div class="panel">
+    <h2><%= almacen.encabezado || almacen.nombre %> — Devolución N° <%= devolucion.numero %></h2>
+    <div class="ficha" style="max-width:640px">
+      <div><span>Factura</span><b>N° <%= devolucion.factura_numero %> del <%= fechaCorta(devolucion.factura_fecha) %></b></div>
+      <% if (devolucion.cliente) { %><div><span>Cliente</span><b><%= devolucion.cliente %></b></div><% } %>
+      <div><span>Fecha</span><b><%= fechaHora(devolucion.creado_en) %></b></div>
+      <div><span>Atendió</span><b><%= devolucion.quien || '—' %></b></div>
+      <div><span>Motivo</span><b><%= devolucion.motivo %></b></div>
+    </div>
+    <table class="tabla">
+      <thead><tr><th>Producto</th><th class="n">Cantidad</th><th>Estado</th><th class="n">Valor</th></tr></thead>
+      <tbody>
+        <% lineas.forEach(l => { %>
+          <tr><td><%= l.descripcion %></td><td class="n"><%= fmtCant(l.cantidad) %></td><td><%= l.a_inventario ? 'Vuelve al inventario' : 'Dañado' %></td><td class="n"><%= fmt(l.valor) %></td></tr>
+        <% }) %>
+      </tbody>
+      <tfoot><tr><td colspan="3">Total devuelto · <%= metodoTexto[devolucion.metodo] %></td><td class="n"><%= fmt(devolucion.total) %></td></tr></tfoot>
+    </table>
+    <div class="firmas-inv" style="display:grid;grid-template-columns:1fr 1fr;gap:60px;margin-top:50px"><div style="border-top:1px solid #333;text-align:center;padding-top:6px;font-size:12px">Firma del cliente</div><div style="border-top:1px solid #333;text-align:center;padding-top:6px;font-size:12px">Firma de quien atiende</div></div>
+  </div>
+</main>
+</body>
+</html>

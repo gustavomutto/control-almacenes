@@ -1,0 +1,383 @@
+<%- include('../partials/head', { titulo: 'Catálogo general' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<%
+  const pct = (v) => Math.round(v * 100) + '%';
+  const totalPend = sit.pendientes.length;
+%>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+
+  <div class="panel">
+    <div class="fila-filtro">
+      <div>
+        <h2 style="margin-bottom:4px">Catálogo general
+          <% if (estado.activo) { %><span class="cat-estado on">ACTIVO</span><% } else { %><span class="cat-estado prep">EN PREPARACIÓN</span><% } %>
+        </h2>
+        <p class="ayuda" style="margin:0">
+          Los mismos productos en todos los almacenes, cada uno con <b>sus</b> existencias.
+          <% if (estado.activo) { %>
+            Activo desde el <%= fechaHora(estado.activadoEn) %>: los productos, nombres y precios se manejan aquí.
+          <% } else { %>
+            Mientras está en preparación, los almacenes siguen trabajando exactamente igual: nada de esto les cambia hasta que lo actives.
+          <% } %>
+        </p>
+      </div>
+    </div>
+    <div class="cat-pasos">
+      <a href="/jefa/catalogo" class="<%= ver === 'productos' ? 'activo' : '' %>">
+        <b>1. Productos (<%= sit.items.length %>)</b><small>Sube el Excel con la lista, o agrégalos aquí</small>
+      </a>
+      <a href="/jefa/catalogo?ver=emparejar" class="<%= ver === 'emparejar' ? 'activo' : '' %>">
+        <b>2. Emparejar <%= totalPend ? '(' + totalPend + ' sin decidir)' : '✓' %></b><small>Qué es cada producto que tienen hoy los almacenes</small>
+      </a>
+      <a href="/jefa/catalogo?ver=activar" class="<%= ver === 'activar' ? 'activo' : '' %>">
+        <b>3. <%= estado.activo ? 'Activo' : 'Activar' %></b><small><%= estado.activo ? 'Revisar y sincronizar' : 'Simular y pasar los almacenes al catálogo' %></small>
+      </a>
+    </div>
+  </div>
+
+  <% if (ver === 'productos') { %>
+    <div class="panel">
+      <h3>Lista desde Excel</h3>
+      <p class="ayuda">
+        Una fila por producto: CATEGORIA, NOMBRE, UNIDAD, PRECIO VENTA, PRECIO COSTO y OTROS NOMBRES (cómo lo tienen hoy
+        los almacenes, separados por <b>|</b>). Para referencias o proveedores usa <b>PRODUCTO BASE</b> y <b>VARIANTE</b>
+        (LAMINA NACIONAL + BLANCO / MARMOL PLATA / EJECUTIVO; LED 12W RED/INC + MERCURY / KERNEL / TITANIO): cada variante es
+        una fila con su costo, su precio y su propio inventario. Si un almacén vende algo a otro precio, la columna
+        «PRECIO + nombre del almacén». Las existencias no van aquí: cada almacén conserva las suyas.
+      </p>
+      <p class="ayuda">El archivo de «productos que tienen hoy los almacenes» ya trae una categoría sugerida y separa las luces
+        que dicen una sola marca (Mercury, Kernel o Titanio). Revísalo antes de subirlo.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <a class="btn linea" href="/jefa/catalogo/excel/inicial">Descargar los productos que tienen hoy los almacenes</a>
+        <% if (sit.items.length) { %><a class="btn linea" href="/jefa/catalogo/excel">Descargar el catálogo (Excel)</a><% } %>
+      </div>
+      <form method="post" action="/jefa/catalogo/subir" enctype="multipart/form-data" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label class="campo">Archivo (.xlsx) <input type="file" name="archivo" accept=".xlsx,.xls" required></label>
+        <button class="btn prim" type="submit">Revisar archivo</button>
+      </form>
+      <p class="ayuda" style="margin-top:8px">Nada se guarda todavía: primero ves qué va a pasar y confirmas.</p>
+    </div>
+
+    <div class="panel">
+      <h3>Agregar un producto</h3>
+      <form method="post" action="/jefa/catalogo/item">
+        <div class="rejilla tres">
+          <label class="campo">Categoría <%- include('../partials/select_categoria', { categorias, actual: categoria && categoria !== 'sin' ? categoria : '' }) %></label>
+          <label class="campo ancho">Nombre <input type="text" name="nombre" placeholder="Ej: SILICONA BLANCA"></label>
+          <label class="campo">Unidad <input type="text" name="unidad" value="unidad"></label>
+          <label class="campo">… o producto base <input type="text" name="base" placeholder="Ej: LAMINA NACIONAL"></label>
+          <label class="campo">y variante <input type="text" name="variante" placeholder="Ej: BLANCO / MERCURY"></label>
+          <label class="campo">Precio de venta <input type="number" name="precio_venta" min="0" step="1" required></label>
+          <label class="campo">Precio de costo <input type="number" name="precio_costo" min="0" step="1"></label>
+          <label class="campo">Otros nombres (separados por |) <input type="text" name="otros" placeholder="TOR LAMINA | Tor lamina"></label>
+        </div>
+        <p class="ayuda" style="margin:8px 0 0">Con producto base y variante, el nombre queda «base + variante» (ej: LAMINA NACIONAL BLANCO). Cada variante lleva su propio inventario, costo y precio.</p>
+        <div style="margin-top:12px"><button class="btn prim" type="submit">Agregar al catálogo</button></div>
+        <% if (estado.activo) { %><p class="ayuda" style="margin-top:8px">Se crea en todos los almacenes con 0 unidades.</p><% } %>
+      </form>
+    </div>
+
+    <div class="panel">
+      <details <%= categorias.length ? '' : 'open' %>>
+        <summary><b>Categorías (<%= categorias.length %>)</b> <span class="ayuda" style="margin:0">— Iluminación, Láminas, WPC…</span></summary>
+        <table class="tabla" style="margin-top:10px">
+          <tbody>
+            <% categorias.forEach(g => { %>
+              <tr>
+                <td>
+                  <form method="post" action="/jefa/catalogo/categorias/<%= g.id %>" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <input class="in" type="text" name="nombre" value="<%= g.nombre %>" style="max-width:240px">
+                    <a href="/jefa/catalogo?categoria=<%= g.id %>"><%= g.productos %> producto(s)</a>
+                    <button class="btn linea mini" type="submit" name="accion" value="guardar">Guardar</button>
+                    <button class="btn peligro mini" type="submit" name="accion" value="borrar"
+                            onclick="return confirm('¿Borrar la categoría «<%= g.nombre.replace(/'/g, '') %>»? Sus productos quedan sin categoría.')">Borrar</button>
+                  </form>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+        <form method="post" action="/jefa/catalogo/categorias" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <input class="in" type="text" name="nombre" placeholder="Nueva categoría" required style="max-width:240px">
+          <button class="btn prim mini" type="submit">Crear</button>
+        </form>
+      </details>
+    </div>
+
+    <div class="panel">
+      <form method="get" action="/jefa/catalogo" class="fila-filtro" style="margin-bottom:10px">
+        <h3 style="margin:0">Productos del catálogo</h3>
+        <select name="categoria" onchange="this.form.submit()" style="margin-left:auto">
+          <option value="" <%= categoria === '' ? 'selected' : '' %>>Todas las categorías</option>
+          <% categorias.forEach(g => { %><option value="<%= g.id %>" <%= String(g.id) === categoria ? 'selected' : '' %>><%= g.nombre %></option><% }) %>
+          <option value="sin" <%= categoria === 'sin' ? 'selected' : '' %>>Sin categoría</option>
+        </select>
+        <input class="in" type="search" name="q" value="<%= buscar %>" placeholder="Buscar…" style="max-width:260px">
+        <label class="check"><input type="checkbox" name="quitados" value="1" <%= verQuitados ? 'checked' : '' %> onchange="this.form.submit()"> Ver quitados</label>
+        <button class="btn linea mini" type="submit">Buscar</button>
+      </form>
+      <% if (!lista.items.length) { %>
+        <p class="vacio"><%= buscar ? 'Nada con ese nombre.' : 'El catálogo está vacío. Empieza por el Excel de arriba.' %></p>
+      <% } else { %>
+      <form method="post" action="/jefa/catalogo/mover" id="formMover">
+      <input type="hidden" name="volver" value="<%= '/jefa/catalogo?' + new URLSearchParams({ categoria, q: buscar }).toString() %>">
+      <div class="tabla-scroll-x">
+      <table class="tabla">
+        <thead><tr><th style="width:28px"><input type="checkbox" onclick="document.querySelectorAll('#formMover input[name=ids]').forEach(c => c.checked = this.checked)"></th>
+          <th>Producto</th><th>Categoría</th><th>Unidad</th><th class="n">Precio</th><th class="n">Costo</th><th class="n">Existencias (todos)</th><th class="n">Precio propio</th><th></th></tr></thead>
+        <tbody>
+          <% let baseAnterior = null; lista.items.forEach(it => {
+               const esVariante = it.base && it.variante;
+               const nuevaFamilia = esVariante && it.base !== baseAnterior;
+               baseAnterior = esVariante ? it.base : null; %>
+            <% if (nuevaFamilia) { %>
+              <tr class="cat-familia"><td></td><td colspan="8"><b><%= it.base %></b> <span class="ayuda" style="margin:0">· variantes</span></td></tr>
+            <% } %>
+            <tr class="<%= it.activo ? '' : 'anulada' %>">
+              <td><% if (it.activo) { %><input type="checkbox" name="ids" value="<%= it.id %>"><% } %></td>
+              <td class="<%= esVariante ? 'cat-variante' : '' %>">
+                <a href="/jefa/catalogo/item/<%= it.id %>"><b><%= esVariante ? it.variante : it.nombre %></b></a><%= it.activo ? '' : ' (quitado)' %>
+                <% if (esVariante) { %><span class="cat-otros"><%= it.nombre %></span><% } %>
+                <% if (it.otros) { %><span class="cat-otros">también: <%= it.otros %></span><% } %></td>
+              <td><%= it.categoria || '—' %></td>
+              <td><%= it.unidad %></td>
+              <td class="n"><%= fmt(it.precio_venta) %></td>
+              <td class="n"><%= it.precio_costo ? fmt(it.precio_costo) : '—' %></td>
+              <td class="n"><%= estado.activo ? fmtCant(it.existenciasTotal) : '—' %></td>
+              <td class="n"><%= it.conPrecioPropio ? it.conPrecioPropio + ' almacén(es)' : '' %></td>
+              <td class="n"><a class="btn linea mini" href="/jefa/catalogo/item/<%= it.id %>">Ver / editar</a></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+      </div>
+      <div class="fila-filtro" style="margin-top:12px;gap:8px">
+        <span class="ayuda" style="margin:0">Los marcados →</span>
+        <select name="categoria" onchange="document.getElementById('moverNueva').hidden = this.value !== 'nueva'">
+          <% categorias.forEach(g => { %><option value="<%= g.id %>"><%= g.nombre %></option><% }) %>
+          <option value="nueva">Nueva categoría…</option>
+          <option value="sin">Sin categoría</option>
+        </select>
+        <input class="in" type="text" id="moverNueva" name="nueva" placeholder="Nombre de la categoría" hidden style="max-width:220px">
+        <button class="btn linea mini" type="submit">Mover a esa categoría</button>
+      </div>
+      </form>
+      <% } %>
+    </div>
+  <% } %>
+
+  <% if (ver === 'emparejar') { %>
+    <div class="panel">
+      <h3>Cómo queda cada almacén</h3>
+      <div class="tabla-scroll-x">
+      <table class="tabla">
+        <thead><tr><th>Almacén</th><th class="n">Ya son del catálogo</th><th class="n">Se juntan (mismo producto escrito distinto)</th><th class="n">Se quitan</th><th class="n">Sin decidir</th><th class="n">Se crean en 0</th></tr></thead>
+        <tbody>
+          <% sit.sedes.forEach(s => { %>
+            <tr>
+              <td><%= s.almacen.nombre %></td>
+              <td class="n"><%= s.enlazados + s.coinciden %></td>
+              <td class="n"><%= s.juntan %></td>
+              <td class="n"><%= s.quitar %></td>
+              <td class="n"><b class="<%= s.pendientes ? 'falta' : '' %>"><%= s.pendientes %></b></td>
+              <td class="n"><%= s.faltan %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+      </div>
+      <p class="ayuda" style="margin-top:10px">
+        «Se crean en 0»: productos del catálogo que ese almacén no tiene hoy. Al activar quedan con 0 unidades y se
+        cuentan después con «Conteo físico».
+      </p>
+    </div>
+
+    <% if (!sit.items.length) { %>
+      <div class="panel"><p class="vacio">Primero carga los productos del catálogo (paso 1).</p></div>
+    <% } else if (!totalPend) { %>
+      <div class="panel"><p class="mensaje ok" style="margin:0">Todo emparejado: cada producto de los almacenes ya sabe qué es en el catálogo.</p></div>
+    <% } else { %>
+    <div class="panel">
+      <div class="fila-filtro" style="margin-bottom:6px">
+        <div>
+          <h3 style="margin-bottom:2px">Sin decidir: <%= totalPend %> nombre(s)</h3>
+          <p class="ayuda" style="margin:0">
+            Nombres que tienen hoy los almacenes y que no están en el catálogo. Para cada uno: es un producto del
+            catálogo (se junta con él), es nuevo (se agrega), o se quita de los almacenes.
+            Las filas en amarillo traen una sugerencia muy parecida ya marcada: revísalas.
+          </p>
+        </div>
+      </div>
+      <form method="get" action="/jefa/catalogo" class="fila-filtro" style="margin:10px 0">
+        <input type="hidden" name="ver" value="emparejar">
+        <select name="filtro" onchange="this.form.submit()">
+          <option value="todos" <%= filtro === 'todos' ? 'selected' : '' %>>Todos</option>
+          <option value="sugerencia" <%= filtro === 'sugerencia' ? 'selected' : '' %>>Con sugerencia</option>
+          <option value="sin" <%= filtro === 'sin' ? 'selected' : '' %>>Sin sugerencia</option>
+        </select>
+        <input class="in" type="search" name="q" value="<%= buscar %>" placeholder="Buscar nombre…" style="max-width:240px">
+        <button class="btn linea mini" type="submit">Filtrar</button>
+        <span class="ayuda" style="margin:0 0 0 auto">Se muestran <%= pagina.length %> de <%= totalFiltro %>. Al guardar aparecen los siguientes.</span>
+      </form>
+
+      <datalist id="listaCatalogo">
+        <% sit.items.forEach(i => { %><option value="<%= i.nombre %>"></option><% }) %>
+      </datalist>
+
+      <form method="post" action="/jefa/catalogo/decisiones" data-lento>
+        <input type="hidden" name="filtro" value="<%= filtro %>">
+        <div class="tabla-scroll-x">
+        <table class="tabla cat-dec">
+          <thead><tr><th>Nombre en los almacenes</th><th>Dónde está</th><th>Qué es</th></tr></thead>
+          <tbody>
+            <% pagina.forEach((p, i) => {
+                 const seguro = p.sugerencias[0] && p.sugerencias[0].parecido >= PARECIDO_SEGURO; %>
+              <tr class="<%= seguro ? 'cat-revisar' : '' %>">
+                <td>
+                  <b><%= p.nombre %></b>
+                  <input type="hidden" name="d[<%= i %>][clave]" value="<%= p.clave %>">
+                  <input type="hidden" name="d[<%= i %>][nombre]" value="<%= p.nombre %>">
+                  <span class="cat-otros"><%= p.unidad %><%= p.precio ? ' · ' + fmt(p.precio) : '' %></span>
+                </td>
+                <td class="cat-sedes"><%= p.sedes.map(s => s.almacen + ' (' + fmtCant(s.existencias) + ')').join(' · ') %></td>
+                <td>
+                  <select name="d[<%= i %>][accion]" onchange="this.parentNode.querySelector('.otro').hidden = this.value !== 'otro'">
+                    <option value="">— sin decidir —</option>
+                    <% p.sugerencias.forEach((s, k) => { %>
+                      <option value="es:<%= s.id %>" <%= k === 0 && seguro ? 'selected' : '' %>>Es «<%= s.nombre %>» (<%= pct(s.parecido) %>)</option>
+                    <% }) %>
+                    <option value="otro">Es otro producto del catálogo…</option>
+                    <option value="nuevo">Agregarlo al catálogo como nuevo</option>
+                    <option value="quitar">Quitarlo de los almacenes</option>
+                  </select>
+                  <input class="in otro" type="text" name="d[<%= i %>][otro]" list="listaCatalogo" placeholder="Escribe el producto del catálogo" hidden>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn cobrar" type="submit">Guardar lo marcado</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h3>Hacerlo en Excel</h3>
+      <p class="ayuda">
+        Descarga los pendientes, llena la columna <b>ES</b> (el nombre del producto del catálogo, o NUEVO, o QUITAR)
+        y súbelo. Viene con las sugerencias muy parecidas ya puestas.
+      </p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <a class="btn linea" href="/jefa/catalogo/excel/pendientes">Descargar pendientes (Excel)</a>
+        <form method="post" action="/jefa/catalogo/subir" enctype="multipart/form-data" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <input type="hidden" name="desde" value="emparejar">
+          <label class="campo">Archivo lleno <input type="file" name="archivo" accept=".xlsx" required></label>
+          <button class="btn prim" type="submit">Revisar archivo</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Todos los que quedan de una vez</h3>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <form method="post" action="/jefa/catalogo/decisiones/todos" onsubmit="return confirm('¿Agregar al catálogo los <%= totalPend %> nombres sin decidir, tal como están?')">
+          <input type="hidden" name="accion" value="nuevo">
+          <button class="btn linea" type="submit">Agregar los <%= totalPend %> al catálogo</button>
+        </form>
+        <form method="post" action="/jefa/catalogo/decisiones/todos" onsubmit="return confirm('¿Quitar de los almacenes los <%= totalPend %> nombres sin decidir? (no se borran: sus ventas quedan)')">
+          <input type="hidden" name="accion" value="quitar">
+          <button class="btn peligro" type="submit">Quitar los <%= totalPend %> de los almacenes</button>
+        </form>
+      </div>
+    </div>
+    <% } %>
+
+    <% if (sit.quitar.length) { %>
+      <div class="panel">
+        <details>
+          <summary><b>Marcados para quitar (<%= sit.quitar.length %>)</b></summary>
+          <table class="tabla" style="margin-top:10px">
+            <tbody>
+              <% sit.quitar.forEach(q => { %>
+                <tr><td><%= q.nombre %></td><td class="n">
+                  <form method="post" action="/jefa/catalogo/quitar/deshacer" style="display:inline">
+                    <input type="hidden" name="clave" value="<%= q.nombre_clave %>">
+                    <button class="btn linea mini" type="submit">Deshacer</button>
+                  </form></td></tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </details>
+      </div>
+    <% } %>
+  <% } %>
+
+  <% if (ver === 'activar') { %>
+    <div class="panel">
+      <% if (!estado.activo) { %>
+        <h3>Qué pasa al activar</h3>
+        <ul class="ayuda" style="margin:0 0 12px 18px;line-height:1.6">
+          <li>Cada almacén queda con un producto por cada uno del catálogo, con el nombre, la unidad y el precio del catálogo
+            (o su precio propio).</li>
+          <li>Si un almacén tenía el mismo producto escrito de varias formas, se <b>juntan</b> en uno y se suman sus
+            existencias (queda el ajuste en el kardex). Las facturas viejas no cambian.</li>
+          <li>Lo que un almacén no tenía, se crea con <b>0 unidades</b>; se cuenta después con «Conteo físico».</li>
+          <li>Lo marcado para quitar sale de los almacenes (no se borra; sus ventas quedan).</li>
+          <li>Desde ese momento los almacenes ya no crean ni renombran productos ni cambian precios: eso se hace aquí.
+            Siguen anotando entradas, facturando, trasladando y contando como siempre.</li>
+        </ul>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <form method="post" action="/jefa/catalogo/simular" data-lento>
+            <button class="btn linea" type="submit">Simular (no cambia nada)</button>
+          </form>
+        </div>
+        <% if (simulacion) { %>
+          <div class="aviso-caja" style="margin-top:14px">
+            <b>Simulación (<%= fechaHora(simulacion.cuando) %>):</b>
+            se enlazarían <b><%= simulacion.enlazados %></b> productos, se juntarían <b><%= simulacion.juntados %></b>,
+            se crearían <b><%= simulacion.creados %></b> en cero<%= simulacion.devueltos ? ', se devolverían ' + simulacion.devueltos : '' %>
+            y se quitarían <b><%= simulacion.quitados %></b>.
+            <% if (simulacion.pendientes) { %><br><span class="falta">Hay <%= simulacion.pendientes %> nombre(s) sin decidir: decide en «Emparejar» antes de activar.</span><% } %>
+          </div>
+        <% } %>
+        <form method="post" action="/jefa/catalogo/activar" data-lento style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end"
+              onsubmit="return confirm('¿Activar el catálogo general en TODOS los almacenes?')">
+          <label class="check" style="flex-basis:100%">
+            <input type="checkbox" name="en_cero" value="1">
+            <span><b>Empezar todas las existencias en 0</b> en todos los almacenes. Las cantidades las ingresa después
+              inventario (Conteo físico o Entradas). Si no lo marcas, cada almacén conserva las que ya tenía.</span>
+          </label>
+          <label class="campo">Escribe ACTIVAR para confirmar <input type="text" name="confirmar" autocomplete="off" <%= totalPend ? 'disabled' : '' %>></label>
+          <button class="btn cobrar" type="submit" <%= totalPend || !sit.items.length ? 'disabled' : '' %>>Activar el catálogo general</button>
+        </form>
+        <% if (totalPend) { %><p class="ayuda" style="margin-top:8px">Faltan <%= totalPend %> nombre(s) por decidir en «Emparejar».</p><% } %>
+      <% } else { %>
+        <h3>Catálogo general activo</h3>
+        <p class="ayuda">
+          Si algo quedó desigual (por ejemplo, un almacén nuevo o un producto que se devolvió), «Revisar todos los almacenes»
+          los deja otra vez iguales al catálogo. No toca existencias, salvo al juntar productos repetidos.
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <form method="post" action="/jefa/catalogo/sincronizar" data-lento>
+            <button class="btn prim" type="submit">Revisar todos los almacenes</button>
+          </form>
+          <% if (usuario.rol === 'admin') { %>
+            <form method="post" action="/jefa/catalogo/desactivar" onsubmit="return confirm('¿Apagar el catálogo general? Los almacenes vuelven a crear y editar sus propios productos. No se deshace nada de lo que ya se juntó.')">
+              <button class="btn peligro" type="submit">Apagar el catálogo general</button>
+            </form>
+          <% } %>
+        </div>
+        <p class="ayuda" style="margin-top:14px">
+          Para contar lo que hay en cada almacén: <a href="/inventario/conteo">Inventario → Conteo físico</a>.
+        </p>
+      <% } %>
+    </div>
+  <% } %>
+</main>
+<%- include('../partials/lento') %>
+</body>
+</html>

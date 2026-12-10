@@ -10,8 +10,16 @@ const { crearTraslado, anularTraslado, cargarTraslado, listarTraslados } = requi
 const { resumenCajas } = require('../lib/cajas');
 const { sugerirRepetidos, unificarProductos } = require('../lib/unificar');
 const { contarRepetidos } = require('../lib/productos');
+const catalogo = require('../lib/catalogo');
 const historial = require('../lib/historial');
+const clientes = require('../lib/clientes');
+const entregas = require('../lib/entregas');
+const kardex = require('../lib/kardex');
 const rec = require('../lib/recuperar');
+const anulaciones = require('../lib/anulaciones');
+const bitacora = require('../lib/bitacora');
+const compras = require('../lib/compras');
+const analisis = require('../lib/analisis');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
 const router = express.Router();
@@ -72,7 +80,7 @@ router.get('/', async (req, res) => {
        GROUP BY almacen_id`,
       [fecha]
     ),
-    pool.query(`SELECT almacen_id, COALESCE(SUM(valor),0) AS total FROM gastos WHERE fecha = $1 GROUP BY almacen_id`, [
+    pool.query(`SELECT almacen_id, COALESCE(SUM(valor),0) AS total FROM gastos WHERE fecha = $1 AND anulado = false GROUP BY almacen_id`, [
       fecha,
     ]),
     pool.query(
@@ -103,7 +111,24 @@ router.get('/', async (req, res) => {
   const { regiones, sinRegion } = agruparPorRegion(almacenes.rows, filas);
   const totalUnidades = unidades.rows.reduce((a, r) => a + Number(r.cantidad), 0);
 
+  // Alertas: productos bajo el mínimo, material por entregar y solicitudes de crédito.
+  const [bajoMinimo, porEntregar, cartera, negativos, enCamino, sinCosto] = await Promise.all([
+    kardex.conteoBajoMinimo(pool),
+    entregas.resumenPendientes(pool),
+    clientes.resumenCartera(pool),
+    // Productos en negativo por almacén: casi siempre falta registrar una entrada.
+    pool.query(
+      `SELECT a.id AS almacen_id, a.nombre AS almacen, COUNT(*)::int AS cuantos
+         FROM productos p JOIN almacenes a ON a.id = p.almacen_id
+        WHERE p.activo AND p.controla_stock AND p.existencias < 0 AND a.activo
+        GROUP BY a.id, a.nombre ORDER BY a.nombre`
+    ),
+    pool.query("SELECT COUNT(*)::int AS n FROM traslados WHERE estado = 'en_camino' AND anulado = false"),
+    pool.query("SELECT COUNT(*)::int AS n FROM inventario_docs WHERE motivo = 'Compra a proveedor' AND costos_completos = false AND anulado = false"),
+  ]);
+
   res.render('jefa/panel', {
+    alertas: { bajoMinimo, porEntregar, cartera, negativos: negativos.rows, enCamino: enCamino.rows[0].n, sinCosto: sinCosto.rows[0].n },
     regiones,
     sinRegion,
     totales: sumar(filas),
@@ -113,6 +138,83 @@ router.get('/', async (req, res) => {
     totalUnidadesHoy: totalUnidades,
     activo: 'panel',
   });
+});
+
+// ======================= CLIENTES Y CARTERA =======================
+// La jefa y el administrador ven la cartera. Solo el ADMINISTRADOR autoriza, cambia o
+// suspende un crédito y anula abonos.
+
+function soloAdminCredito(req, res, next) {
+  if (req.session.usuario.rol !== 'admin') {
+    let volver = '/jefa/clientes';
+    try {
+      const ruta = new URL(req.get('Referrer') || '', 'http://x').pathname;
+      if (ruta.startsWith('/jefa/clientes')) volver = ruta;
+    } catch (err) {}
+    return res.redirect(volver + '?error=' + encodeURIComponent('Solo un administrador puede autorizar créditos o anular abonos.'));
+  }
+  next();
+}
+
+router.get('/clientes', async (req, res) => {
+  const filtro = ['solicitudes', 'credito', 'deben'].includes(req.query.filtro) ? req.query.filtro : '';
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  const [lista, resumen] = await Promise.all([clientes.listar(pool, { filtro, q }), clientes.resumenCartera(pool)]);
+  res.render('jefa/clientes', {
+    lista,
+    resumen,
+    filtro,
+    q,
+    activo: 'clientes',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.get('/clientes/:id(\\d+)', async (req, res) => {
+  const cuenta = await clientes.estadoDeCuenta(pool, req.params.id);
+  if (!cuenta) return res.status(404).render('404');
+  res.render('jefa/cliente', {
+    ...cuenta,
+    activo: 'clientes',
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+  });
+});
+
+router.post('/clientes/:id(\\d+)/credito', soloAdminCredito, async (req, res) => {
+  const volver = `/jefa/clientes/${req.params.id}`;
+  try {
+    const texto = await clientes.decidirCredito(pool, {
+      clienteId: Number(req.params.id),
+      accion: req.body.accion,
+      cupo: req.body.cupo,
+      plazo: req.body.plazo,
+      usuarioId: req.session.usuario.id,
+    });
+    res.redirect(volver + '?ok=' + encodeURIComponent(texto));
+  } catch (err) {
+    res.redirect(volver + '?error=' + encodeURIComponent(err.message));
+  }
+});
+
+router.post('/clientes/:id(\\d+)/editar', async (req, res) => {
+  const volver = `/jefa/clientes/${req.params.id}`;
+  try {
+    await clientes.editar(pool, Number(req.params.id), req.body);
+    res.redirect(volver + '?ok=' + encodeURIComponent('Datos del cliente guardados.'));
+  } catch (err) {
+    res.redirect(volver + '?error=' + encodeURIComponent(err.message));
+  }
+});
+
+router.post('/abonos/:id(\\d+)/anular', soloAdminCredito, async (req, res) => {
+  try {
+    const a = await clientes.anularAbono(pool, { abonoId: Number(req.params.id), usuarioId: req.session.usuario.id });
+    res.redirect(`/jefa/clientes/${a.cliente_id}?ok=` + encodeURIComponent(`Abono N° ${a.numero} anulado: la deuda volvió a subir.`));
+  } catch (err) {
+    res.redirect('/jefa/clientes?error=' + encodeURIComponent(err.message));
+  }
 });
 
 // ======================= CAJAS DE TODOS LOS ALMACENES =======================
@@ -190,7 +292,7 @@ router.get('/reporte', async (req, res) => {
     ),
     pool.query(
       `SELECT almacen_id, COALESCE(SUM(valor),0) AS total FROM gastos
-       WHERE fecha >= $1::date AND fecha < ($1::date + INTERVAL '1 month') ${cond} GROUP BY almacen_id`,
+       WHERE anulado = false AND fecha >= $1::date AND fecha < ($1::date + INTERVAL '1 month') ${cond} GROUP BY almacen_id`,
       params
     ),
     pool.query(
@@ -328,6 +430,7 @@ function consultaProductos(req, extra = {}) {
         : `${fechaTexto(rango.desde)} al ${fechaTexto(rango.hasta)}`,
     buscar: String(req.query.buscar || '').trim().slice(0, 80),
     orden: ['unidades', 'vendido', 'ganancia', 'nombre'].includes(req.query.orden) ? req.query.orden : 'unidades',
+    categoria: /^(\d+|sin)$/.test(String(req.query.categoria || '')) ? String(req.query.categoria) : '',
     ...extra,
   };
 }
@@ -336,7 +439,7 @@ function consultaProductos(req, extra = {}) {
 function enlaceProductos(base, actual, cambios = {}) {
   const v = { ...actual, ...cambios };
   const qs = new URLSearchParams();
-  for (const k of ['desde', 'hasta', 'almacen', 'region', 'buscar', 'orden', 'nombre', 'agrupar']) {
+  for (const k of ['desde', 'hasta', 'almacen', 'region', 'buscar', 'orden', 'nombre', 'agrupar', 'categoria']) {
     if (v[k] !== undefined && v[k] !== null && v[k] !== '' && v[k] !== 'todos' && v[k] !== 'todas') qs.set(k, v[k]);
   }
   const s = qs.toString();
@@ -352,12 +455,15 @@ router.get('/productos', async (req, res) => {
     almacenes: sedes.ids,
     buscar: c.buscar,
     orden: c.orden,
+    categoria: c.categoria,
   });
   const actual = { ...c, almacen: sedes.almacenFiltro, region: sedes.regionFiltro };
+  const { rows: categorias } = await pool.query('SELECT id, nombre FROM categorias ORDER BY nombre');
   res.render('jefa/productos', {
     ...sedes,
     ...c,
     ...datos,
+    categorias,
     atajos: historial.atajos(c.hoy),
     enlace: (cambios) => enlaceProductos('/jefa/productos', actual, cambios),
     enlaceProducto: (nombre) =>
@@ -365,6 +471,39 @@ router.get('/productos', async (req, res) => {
     enlaceExcel: enlaceProductos('/jefa/productos/excel', actual),
     activo: 'productos',
   });
+});
+
+// ======================= POR CATEGORÍA =======================
+
+async function datosCategorias(req) {
+  const sedes = await alcanceSedes(req);
+  const c = consultaProductos(req);
+  const datos = await historial.ventasPorCategoria(pool, { desde: c.desde, hasta: c.hasta, almacenes: sedes.ids });
+  return { sedes, c, datos };
+}
+
+router.get('/categorias', async (req, res) => {
+  const { sedes, c, datos } = await datosCategorias(req);
+  const actual = { ...c, almacen: sedes.almacenFiltro, region: sedes.regionFiltro, buscar: '', orden: '', categoria: '' };
+  const { rows: activo } = await pool.query("SELECT valor FROM ajustes WHERE clave = 'catalogo_activo'");
+  res.render('jefa/categorias', {
+    ...sedes,
+    ...c,
+    ...datos,
+    catalogoActivo: activo.length && activo[0].valor === 'si',
+    atajos: historial.atajos(c.hoy),
+    enlace: (cambios) => enlaceProductos('/jefa/categorias', actual, cambios),
+    enlaceCategoria: (id) => enlaceProductos('/jefa/productos', actual, { categoria: id === null ? 'sin' : id }),
+    enlaceExcel: enlaceProductos('/jefa/categorias/excel', actual),
+    activo: 'productos',
+  });
+});
+
+router.get('/categorias/excel', async (req, res) => {
+  const { sedes, c, datos } = await datosCategorias(req);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="ventas_por_categoria_${c.desde}_a_${c.hasta}.xlsx"`);
+  res.send(historial.categoriasExcel(datos, { desde: c.desde, hasta: c.hasta, alcance: sedes.alcance }));
 });
 
 router.get('/productos/excel', async (req, res) => {
@@ -376,6 +515,7 @@ router.get('/productos/excel', async (req, res) => {
     almacenes: sedes.ids,
     buscar: c.buscar,
     orden: c.orden,
+    categoria: c.categoria,
   });
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="ventas_por_producto_${c.desde}_a_${c.hasta}.xlsx"`);
@@ -453,6 +593,7 @@ router.get('/gastos', async (req, res) => {
 
   const porAlmacen = new Map();
   for (const g of detalle.rows) {
+    if (g.anulado) continue; // los anulados se ven en la lista, tachados, pero no suman
     const act = porAlmacen.get(g.almacen_id) || { nombre: g.almacen_nombre, region: g.region_nombre, total: 0 };
     act.total += Number(g.valor);
     porAlmacen.set(g.almacen_id, act);
@@ -474,7 +615,7 @@ router.get('/gastos', async (req, res) => {
     detalle: detalle.rows,
     subtotalesAlmacen,
     subtotalesRegion: [...porRegion.entries()].map(([region, total]) => ({ region, total })),
-    totalGeneral: detalle.rows.reduce((a, g) => a + Number(g.valor), 0),
+    totalGeneral: detalle.rows.filter((g) => !g.anulado).reduce((a, g) => a + Number(g.valor), 0),
     activo: 'gastos',
   });
 });
@@ -943,7 +1084,10 @@ router.get('/importar/inventario', async (req, res) => {
   const [almacen, productos] = await Promise.all([
     pool.query('SELECT nombre FROM almacenes WHERE id = $1', [almacenId]),
     pool.query(
-      `SELECT nombre, unidad, precio_venta, precio_costo, existencias, controla_stock
+      `SELECT nombre, unidad, precio_venta, precio_costo, existencias, controla_stock,
+              COALESCE((SELECT SUM(i.pendiente) FROM documento_items i JOIN documentos d ON d.id = i.documento_id
+                         WHERE i.producto_id = productos.id AND i.pendiente > 0 AND d.tipo = 'factura' AND d.anulada = false), 0)
+                AS por_entregar
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [almacenId]
     ),
@@ -967,7 +1111,7 @@ router.post('/importar/revisar', subida.single('archivo'), async (req, res) => {
 
   let revision;
   try {
-    revision = await revisarInventario(pool, almacenId, req.file.buffer);
+    revision = await revisarInventario(pool, almacenId, req.file.buffer, { soloExistentes: await catalogo.catalogoActivo(pool) });
   } catch (err) {
     return res.redirect(
       '/jefa/importar?error=' + encodeURIComponent('No pude leer el archivo. ¿Es un Excel (.xlsx) o un CSV?')
@@ -1007,7 +1151,8 @@ router.post('/importar/aplicar', async (req, res) => {
   }
 
   try {
-    const { creados, actualizados } = await aplicarInventario(pool, {
+    const { creados, actualizados, omitidos } = await aplicarInventario(pool, {
+      soloExistentes: await catalogo.catalogoActivo(pool),
       usuarioId: req.session.usuario.id,
       almacenId,
       filas,
@@ -1017,12 +1162,190 @@ router.post('/importar/aplicar', async (req, res) => {
     });
     res.redirect(
       `/jefa/importar?almacen=${almacenId}&ok=` +
-        encodeURIComponent(`Listo: ${creados} producto(s) nuevo(s) y ${actualizados} actualizado(s).`)
+        encodeURIComponent(
+          `Listo: ${creados} producto(s) nuevo(s) y ${actualizados} actualizado(s).` +
+            (omitidos ? ` ${omitidos} no están en el catálogo general y se omitieron.` : '')
+        )
     );
   } catch (err) {
     console.error('Error importando inventario:', err);
     res.redirect('/jefa/importar?error=' + encodeURIComponent('No se pudo guardar: ' + err.message));
   }
+});
+
+// ======================= ANULACIONES =======================
+// Las facturas que la caja pidió anular (las de días pasados) y el historial de anuladas.
+
+router.get('/anulaciones', async (req, res) => {
+  const hoy = hoyISO();
+  const r = historial.leerRango(req.query, hoy);
+  const almacenes = await pool.query(SQL_ALMACENES);
+  const almacenFiltro = /^\d+$/.test(String(req.query.almacen || '')) ? req.query.almacen : '';
+  const [pendientes, decididas, hist] = await Promise.all([
+    anulaciones.listarSolicitudes(pool, { estado: 'pendiente' }),
+    anulaciones.listarSolicitudes(pool, { estado: 'todas', limite: 60 }),
+    anulaciones.anuladas(pool, { desde: r.desde, hasta: r.hasta, almacenId: almacenFiltro }),
+  ]);
+  res.render('jefa/anulaciones', {
+    pendientes,
+    decididas: decididas.filter((x) => x.estado !== 'pendiente'),
+    hist,
+    desde: r.desde,
+    hasta: r.hasta,
+    hoy,
+    atajos: historial.atajos(hoy),
+    almacenes: almacenes.rows.filter((a) => !a.es_bodega),
+    almacenFiltro,
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+    activo: 'anulaciones',
+  });
+});
+
+router.post('/anulaciones/:id(\\d+)/aprobar', async (req, res) => {
+  try {
+    const doc = await anulaciones.aprobar(pool, { id: Number(req.params.id), usuarioId: req.session.usuario.id });
+    req.app.locals.olvidarPendientesAnulacion && req.app.locals.olvidarPendientesAnulacion();
+    res.redirect('/jefa/anulaciones?ok=' + encodeURIComponent(`Factura ${doc.numero} anulada; el inventario se devolvió.`));
+  } catch (err) {
+    res.redirect('/jefa/anulaciones?error=' + encodeURIComponent(err.message));
+  }
+});
+
+router.post('/anulaciones/:id(\\d+)/rechazar', async (req, res) => {
+  try {
+    await anulaciones.rechazar(pool, { id: Number(req.params.id), usuarioId: req.session.usuario.id, respuesta: req.body.respuesta });
+    req.app.locals.olvidarPendientesAnulacion && req.app.locals.olvidarPendientesAnulacion();
+    res.redirect('/jefa/anulaciones?ok=' + encodeURIComponent('Solicitud rechazada: la factura sigue vigente.'));
+  } catch (err) {
+    res.redirect('/jefa/anulaciones?error=' + encodeURIComponent(err.message));
+  }
+});
+
+// ======================= ANÁLISIS DE INVENTARIO =======================
+
+router.get('/analisis', async (req, res) => {
+  const { rows: almacenes } = await pool.query("SELECT id, nombre FROM almacenes WHERE activo AND NOT es_bodega ORDER BY nombre");
+  const vista = ['rotacion', 'quieto', 'abc'].includes(req.query.vista) ? req.query.vista : 'rotacion';
+  const dias = [30, 60, 90, 180].includes(Number(req.query.dias)) ? Number(req.query.dias) : 90;
+  const almacenId = /^\d+$/.test(String(req.query.almacen || '')) ? Number(req.query.almacen) : '';
+  const ids = almacenId ? [almacenId] : almacenes.map((a) => a.id);
+  const opciones = { almacenIds: ids, dias };
+  let datos;
+  if (vista === 'rotacion') datos = { lista: await analisis.rotacion(pool, opciones) };
+  else if (vista === 'quieto') datos = await analisis.quieto(pool, opciones);
+  else datos = await analisis.abc(pool, opciones);
+  res.render('jefa/analisis', { vista, dias, almacenId, almacenes, ...datos, activo: 'analisis' });
+});
+
+// ======================= COMPRAS Y PROVEEDORES =======================
+
+router.get('/compras', async (req, res) => {
+  const hoy = hoyISO();
+  const r = historial.leerRango(req.query, hoy);
+  const estado = req.query.estado === 'pendientes' ? 'pendientes' : '';
+  const proveedorId = /^\d+$/.test(String(req.query.proveedor || '')) ? req.query.proveedor : '';
+  const almacenId = /^\d+$/.test(String(req.query.almacen || '')) ? req.query.almacen : '';
+  const [lista, proveedores, almacenes, pendientes] = await Promise.all([
+    compras.listarCompras(pool, { desde: r.desde, hasta: r.hasta, proveedorId, almacenId, estado }),
+    compras.listarProveedores(pool),
+    pool.query(SQL_ALMACENES),
+    pool.query("SELECT COUNT(*)::int AS n FROM inventario_docs WHERE motivo = 'Compra a proveedor' AND costos_completos = false AND anulado = false"),
+  ]);
+  res.render('jefa/compras', {
+    lista,
+    porProveedor: compras.resumenPorProveedor(lista),
+    proveedores,
+    almacenes: almacenes.rows,
+    desde: r.desde,
+    hasta: r.hasta,
+    hoy,
+    atajos: historial.atajos(hoy),
+    estado,
+    proveedorId,
+    almacenId,
+    pendientes: pendientes.rows[0].n,
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+    activo: 'compras',
+  });
+});
+
+router.get('/compras/:id(\\d+)', async (req, res) => {
+  const datos = await compras.cargarCompra(pool, Number(req.params.id));
+  if (!datos) return res.status(404).render('404');
+  res.render('jefa/compra', { ...datos, error: req.query.error || null, mensaje: req.query.ok || null, activo: 'compras' });
+});
+
+router.post('/compras/:id(\\d+)/costos', async (req, res) => {
+  const costos = {};
+  for (const [k, v] of Object.entries(req.body)) if (/^costo_\d+$/.test(k)) costos[k.slice(6)] = String(v).replace(/\./g, '').replace(',', '.');
+  try {
+    const r = await compras.ponerCostos(pool, { docId: Number(req.params.id), costos, usuarioId: req.session.usuario.id });
+    res.redirect(`/jefa/compras/${req.params.id}?ok=` + encodeURIComponent(`Costos guardados: total $ ${r.total.toLocaleString('es-CO')}. El costo promedio de cada producto quedó actualizado.`));
+  } catch (err) {
+    res.redirect(`/jefa/compras/${req.params.id}?error=` + encodeURIComponent(err.message));
+  }
+});
+
+router.get('/proveedores', async (req, res) => {
+  res.render('jefa/proveedores', {
+    proveedores: await compras.listarProveedores(pool),
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+    activo: 'proveedores',
+  });
+});
+
+router.post('/proveedores', async (req, res) => {
+  try {
+    const p = await compras.crearProveedor(pool, req.body);
+    res.redirect('/jefa/proveedores?ok=' + encodeURIComponent(`Proveedor «${p.nombre}» creado.`));
+  } catch (err) {
+    res.redirect('/jefa/proveedores?error=' + encodeURIComponent(err.message));
+  }
+});
+
+router.post('/proveedores/:id(\\d+)', async (req, res) => {
+  try {
+    await compras.editarProveedor(pool, Number(req.params.id), req.body);
+    res.redirect('/jefa/proveedores?ok=' + encodeURIComponent('Proveedor guardado.'));
+  } catch (err) {
+    res.redirect('/jefa/proveedores?error=' + encodeURIComponent(err.message));
+  }
+});
+
+// ======================= BITÁCORA =======================
+// Quién cambió qué: precios, costos, usuarios, gastos, anulaciones, correcciones.
+
+router.get('/bitacora', async (req, res) => {
+  const hoy = hoyISO();
+  const r = historial.leerRango(
+    { desde: req.query.desde || historial.sumarDias(hoy, -6), hasta: req.query.hasta || hoy },
+    hoy
+  );
+  const grupo = bitacora.GRUPOS[req.query.grupo] ? req.query.grupo : '';
+  const usuarioId = /^\d+$/.test(String(req.query.usuario || '')) ? req.query.usuario : '';
+  const almacenId = /^\d+$/.test(String(req.query.almacen || '')) ? req.query.almacen : '';
+  const [filas, usuarios, almacenes] = await Promise.all([
+    bitacora.listar(pool, { desde: r.desde, hasta: r.hasta, grupo, usuarioId, almacenId }),
+    pool.query('SELECT id, nombre, usuario FROM usuarios ORDER BY nombre'),
+    pool.query(SQL_ALMACENES),
+  ]);
+  res.render('jefa/bitacora', {
+    filas,
+    desde: r.desde,
+    hasta: r.hasta,
+    hoy,
+    atajos: historial.atajos(hoy),
+    grupo,
+    grupos: bitacora.GRUPO_TEXTO,
+    usuarioId,
+    almacenId,
+    usuarios: usuarios.rows,
+    almacenes: almacenes.rows,
+    activo: 'bitacora',
+  });
 });
 
 // ======================= ADMINISTRACIÓN =======================
@@ -1128,6 +1451,13 @@ router.post('/admin/almacenes', soloAdmin, async (req, res) => {
        es_bodega = EXCLUDED.es_bodega, bodega_de = EXCLUDED.bodega_de`,
     [nombre.trim(), region_id || null, papelValido(papel), esBodega, esBodega ? Number(bodega_de) : null]
   );
+  // Con el catálogo general activo, el almacén nuevo nace con todos los productos (en cero).
+  try {
+    const { rows } = await pool.query('SELECT id FROM almacenes WHERE nombre = $1', [nombre.trim()]);
+    if (rows.length) await catalogo.prepararAlmacen(pool, rows[0].id, { usuarioId: req.session.usuario.id });
+  } catch (err) {
+    console.error('Catálogo para el almacén nuevo:', err);
+  }
   res.redirect(
     '/jefa/admin?ok=' +
       encodeURIComponent(esBodega ? 'Bodega creada y enlazada. Su almacén ya la ve en su pestaña «Bodega».' : 'Almacén guardado.')
@@ -1151,9 +1481,10 @@ router.post('/admin/almacenes/:id/actualizar', soloAdmin, async (req, res) => {
     await client.query(
       `UPDATE almacenes SET nombre = $1, region_id = $2, papel = $3, es_bodega = $4, bodega_de = $5,
               -- El encabezado de la factura cambia con el nombre si era el mismo nombre.
-              encabezado = CASE WHEN encabezado = '' OR encabezado = $7 THEN $1 ELSE encabezado END
+              encabezado = CASE WHEN encabezado = '' OR encabezado = $7 THEN $1 ELSE encabezado END,
+              permite_negativos = $8
         WHERE id = $6`,
-      [nombre, region_id || null, papelValido(papel), esBodega, esBodega ? Number(bodega_de) : null, req.params.id, viejo]
+      [nombre, region_id || null, papelValido(papel), esBodega, esBodega ? Number(bodega_de) : null, req.params.id, viejo, req.body.negativos !== 'no']
     );
     // El usuario de la caja se muestra con el nombre del almacén.
     await client.query(
@@ -1197,7 +1528,7 @@ router.post('/admin/almacenes/:id/eliminar', soloAdmin, async (req, res) => {
 const PAPELES_VALIDOS = ['media', 'carta', '80mm', '58mm'];
 const papelValido = (v, porDefecto = 'carta') => (PAPELES_VALIDOS.includes(v) ? v : porDefecto);
 
-const CLAVE_MINIMA = 4;
+const CLAVE_MINIMA = 6;
 
 router.post('/admin/usuarios', soloAdmin, async (req, res) => {
   const { nombre, usuario, rol, almacen_id, password } = req.body;
