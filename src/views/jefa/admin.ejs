@@ -14,6 +14,20 @@
     </a>
   </div>
 
+  <div class="panel interruptor<%= almacenesCrean ? ' encendido' : '' %>">
+    <div>
+      <h3 style="margin:0 0 2px">Los almacenes pueden crear productos</h3>
+      <p class="ayuda" style="margin:0">
+        <% if (almacenesCrean) { %><b>Encendido:</b> cada caja ve en «Productos» el formulario para agregar productos a su almacén. Apágalo cuando terminen.
+        <% } else { %><b>Apagado:</b> solo la administración crea productos. Enciéndelo un momento si un almacén necesita agregar uno.<% } %>
+      </p>
+    </div>
+    <form method="post" action="/jefa/admin/permisos/crear-productos">
+      <input type="hidden" name="valor" value="<%= almacenesCrean ? 'no' : 'si' %>">
+      <button class="btn <%= almacenesCrean ? 'peligro' : 'prim' %>" type="submit"><%= almacenesCrean ? 'Apagar' : 'Encender' %></button>
+    </form>
+  </div>
+
   <div class="panel">
     <h3>Sedes / regiones</h3>
     <p class="ayuda">Agrupan varios almacenes (por ejemplo Valledupar). Una región solo se puede borrar si no tiene almacenes.</p>

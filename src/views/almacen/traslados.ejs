@@ -14,7 +14,6 @@
   <div class="panel">
     <h3>Hojas de traslado</h3>
     <p class="ayuda">Lo que has enviado y lo que te ha llegado de otros almacenes.</p>
-    <%- include('../partials/filtro_traslados', { accion: '/almacen/traslados', f: filtroT, cuantos: historial.length }) %>
     <table data-paginar class="tabla">
       <thead>
         <tr><th>N°</th><th>Fecha</th><th></th><th>Almacén</th><th class="n">Productos</th><th class="n">Unidades</th><th>Quién llevó</th><th></th></tr>

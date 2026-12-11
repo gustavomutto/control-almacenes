@@ -334,7 +334,7 @@ async function cargarTraslado(pool, id, almacenId) {
   return { traslado: rows[0], items };
 }
 
-async function listarTraslados(pool, { almacenId, desde, hasta, buscar = '', limite = 5000 }) {
+async function listarTraslados(pool, { almacenId, desde, hasta, limite = 100 }) {
   const cond = [];
   const params = [];
   if (almacenId) {
@@ -348,17 +348,6 @@ async function listarTraslados(pool, { almacenId, desde, hasta, buscar = '', lim
   if (hasta) {
     params.push(hasta);
     cond.push(`t.fecha <= $${params.length}::date`);
-  }
-  // Buscar por número de hoja, quién lo llevó o un producto que vaya en ella.
-  const b = String(buscar || '').trim();
-  if (b) {
-    if (/^\d+$/.test(b)) {
-      params.push(Number(b));
-      cond.push(`t.numero = $${params.length}`);
-    } else {
-      params.push('%' + b.replace(/[%_\\]/g, '') + '%');
-      cond.push(`(t.responsable ILIKE $${params.length} OR EXISTS (SELECT 1 FROM traslado_items ti WHERE ti.traslado_id = t.id AND ti.descripcion ILIKE $${params.length}))`);
-    }
   }
   params.push(limite);
 

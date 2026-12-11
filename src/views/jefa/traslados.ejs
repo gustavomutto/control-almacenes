@@ -30,10 +30,9 @@
             <% }) %>
           </select>
         </label>
-        <input type="hidden" name="desde" value="<%= filtroT.todo ? '' : filtroT.desde %>">
-        <input type="hidden" name="hasta" value="<%= filtroT.hasta %>">
-        <% if (filtroT.todo) { %><input type="hidden" name="todo" value="1"><% } %>
-        <input type="hidden" name="buscar" value="<%= filtroT.buscar %>">
+        <label class="campo">Desde <input class="in" type="date" name="desde" value="<%= desde %>"></label>
+        <label class="campo">Hasta <input class="in" type="date" name="hasta" value="<%= hasta %>"></label>
+        <button class="btn linea" type="submit">Ver</button>
       </form>
     </div>
   </div>
@@ -49,7 +48,6 @@
 
   <div class="panel">
     <h3>Historial</h3>
-    <%- include('../partials/filtro_traslados', { accion: '/jefa/traslados', f: filtroT, cuantos: historial.length, ocultos: { almacen: almacenFiltro, origen } }) %>
     <table data-paginar class="tabla">
       <thead>
         <tr><th>N°</th><th>Fecha</th><th>Envía</th><th>Recibe</th><th class="n">Productos</th><th class="n">Unidades</th><th>Quién llevó</th><th>Registró</th><th></th></tr>

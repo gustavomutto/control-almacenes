@@ -16,7 +16,6 @@
     <form method="post" action="/jefa/catalogo/item/<%= item.id %>">
       <div class="rejilla tres">
         <label class="campo">Categoría <%- include('../partials/select_categoria', { categorias, actual: item.categoria_id || '' }) %></label>
-        <label class="campo">Código <input type="text" name="codigo" value="<%= item.codigo || '' %>" maxlength="30" placeholder="Ej: PVC-001" style="text-transform:uppercase"></label>
         <label class="campo">Producto base <input type="text" name="base" value="<%= item.base || '' %>" placeholder="Ej: LAMINA NACIONAL"></label>
         <label class="campo">Variante <input type="text" name="variante" value="<%= item.variante || '' %>" placeholder="Ej: BLANCO / MERCURY"></label>
         <label class="campo ancho" style="grid-column:1/2">Nombre <small>(si hay base y variante, se arma solo)</small>

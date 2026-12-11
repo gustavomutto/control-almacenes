@@ -4,7 +4,7 @@
   <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
   <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
 
-  <% if (true) { %>
+  <% if (!puedeCrear) { %>
   <div class="panel">
     <h2>Productos e inventario</h2>
     <p class="ayuda" style="margin:0">
@@ -19,7 +19,8 @@
   <% } else { %>
   <div class="panel">
     <h2>Productos e inventario</h2>
-    <p class="ayuda">Aquí defines qué vendes y a qué precio. Si el producto ya existe con el mismo nombre, se actualiza.</p>
+    <p class="ayuda">La administración permitió agregar productos por ahora. Escribe el nombre, el precio y cuántos hay.
+      Si el producto ya existe con el mismo nombre, se actualiza (sus existencias no se tocan; para eso está «Entró»).</p>
     <form method="post" action="/almacen/productos" id="formProducto">
       <div class="rejilla tres">
         <label class="campo ancho" style="grid-column:1/2">Nombre del producto <input type="text" name="nombre" required></label>

@@ -25,7 +25,7 @@ const { inventarioExcel } = require('../lib/importar');
 const { revisarInventario, aplicarInventario, filasParaFormulario } = require('../lib/inventario');
 const { limpiarNombre, buscarPorNombre } = require('../lib/productos');
 const { catalogoActivo, MENSAJE_BLOQUEO } = require('../lib/catalogo');
-const historialLib = require('../lib/historial');
+const { almacenesCrean } = require('../lib/permisos');
 const MENSAJE_SIN_CREAR = 'Los productos nuevos los crea la administración en el catálogo. Si falta uno, avísale.';
 const {
   listarRapidos,
@@ -60,6 +60,11 @@ router.use(async (req, res, next) => {
     res.locals.catalogoGeneral = await catalogoActivo(pool);
   } catch (err) {
     res.locals.catalogoGeneral = false;
+  }
+  try {
+    res.locals.puedeCrear = await almacenesCrean(pool);
+  } catch (err) {
+    res.locals.puedeCrear = false;
   }
   next();
 });
@@ -150,10 +155,13 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
   // Agregar. Si en ESTE almacén ya existe uno con ese nombre —escrito como sea: «TUBO 1/2»,
   // «tubo 1/2»— no se crea otro: se actualiza ese, y sus existencias no se tocan (para eso
   // está «Entró»). Si estaba quitado del catálogo, vuelve.
-  router.post(prefijo, pasos, bloqueo, async (req, res) => {
+  router.post(prefijo, pasos, async (req, res) => {
     try {
-      // Los productos los crea la administración (en el catálogo); los almacenes no.
-      if (req.session.usuario.rol === 'almacen') return responder(req, res, { destino, error: MENSAJE_SIN_CREAR });
+      // Los productos los crea la administración, salvo que haya encendido «Los almacenes pueden
+      // crear productos». Con el catálogo general, lo que cree la caja queda solo en su almacén.
+      if (!(await almacenesCrean(pool))) {
+        return responder(req, res, { destino, error: (await catalogoActivo(pool)) ? MENSAJE_BLOQUEO : MENSAJE_SIN_CREAR });
+      }
       const nombre = limpiarNombre(req.body.nombre);
       if (!nombre) return responder(req, res, { destino, error: 'El producto necesita un nombre.' });
       const almacenId = almacenDe(req);
@@ -356,7 +364,7 @@ async function pantallaFacturar(req, res, { desdeCotizacion = null } = {}) {
     cargarAlmacen(almacenId),
     pool.query(
       `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
-              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
        FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
        WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
@@ -498,7 +506,7 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     if (ids.length > 0) {
       const { rows } = await client.query(
         `SELECT p.id, p.precio_costo, p.precio_venta, p.existencias, p.controla_stock, p.nombre,
-                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
+                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
            FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
           WHERE p.almacen_id = $1 AND p.id = ANY($2::int[])`,
         [almacenId, ids]
@@ -741,7 +749,7 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
     if (ids.length > 0) {
       const { rows } = await client.query(
         `SELECT p.id, p.precio_costo, p.precio_venta, p.existencias, p.controla_stock, p.nombre,
-                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
+                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
            FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
           WHERE p.almacen_id = $1 AND p.id = ANY($2::int[])`,
         [almacenId, ids]
@@ -890,7 +898,7 @@ router.get('/cotizar', async (req, res) => {
     cargarAlmacen(almacenId),
     pool.query(
       `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
-              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
        FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
        WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
@@ -1125,7 +1133,7 @@ router.get('/documentos/:id/editar', async (req, res) => {
     cargarAlmacen(almacenId),
     pool.query(
       `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
-              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
        FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
        WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
@@ -1349,7 +1357,7 @@ router.get('/rapidos', async (req, res) => {
     listarRapidos(pool, almacenId),
     pool.query(
       `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
-              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
        FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
        WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
@@ -1848,13 +1856,6 @@ router.post('/bodega/importar/aplicar', conBodega, async (req, res) => {
   }
 });
 
-// Fechas y texto con que se buscan los traslados (por defecto, los últimos 30 días).
-function filtroDe(req) {
-  const f = historialLib.filtroTraslados(req.query, hoyISO());
-  req.filtroT = f;
-  return { desde: f.desde, hasta: f.hasta, buscar: f.buscar };
-}
-
 // Despachar desde la bodega: la misma hoja de traslado, pero el origen es la bodega.
 router.get('/bodega/traslados', conBodega, async (req, res) => {
   const [almacen, destinos, productos, historial] = await Promise.all([
@@ -1865,12 +1866,11 @@ router.get('/bodega/traslados', conBodega, async (req, res) => {
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [req.bodega.id]
     ),
-    listarTraslados(pool, { almacenId: req.bodega.id, ...filtroDe(req) }),
+    listarTraslados(pool, { almacenId: req.bodega.id, limite: 300 }),
   ]);
   const llegandoBodega = await porRecibir(pool, [req.bodega.id]);
 
   res.render('almacen/bodega_traslados', {
-    filtroT: req.filtroT,
     porRecibir: llegandoBodega,
     almacen,
     bodega: req.bodega,
@@ -1971,7 +1971,7 @@ router.get('/traslados', async (req, res) => {
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [almacenId]
     ),
-    listarTraslados(pool, { almacenId, ...filtroDe(req) }),
+    listarTraslados(pool, { almacenId, limite: 300 }),
   ]);
   const llegando = await porRecibir(pool, [almacenId]);
 
@@ -1980,7 +1980,6 @@ router.get('/traslados', async (req, res) => {
   ]);
 
   res.render('almacen/traslados', {
-    filtroT: req.filtroT,
     porRecibir: llegando,
     almacen,
     destinos: destinos.rows,

@@ -12,7 +12,6 @@ const { sugerirRepetidos, unificarProductos } = require('../lib/unificar');
 const { contarRepetidos } = require('../lib/productos');
 const catalogo = require('../lib/catalogo');
 const historial = require('../lib/historial');
-const { filtroTraslados } = historial;
 const clientes = require('../lib/clientes');
 const entregas = require('../lib/entregas');
 const kardex = require('../lib/kardex');
@@ -20,8 +19,8 @@ const rec = require('../lib/recuperar');
 const anulaciones = require('../lib/anulaciones');
 const bitacora = require('../lib/bitacora');
 const compras = require('../lib/compras');
+const permisos = require('../lib/permisos');
 const analisis = require('../lib/analisis');
-const fichas = require('../lib/fichas');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
 const router = express.Router();
@@ -879,12 +878,13 @@ router.post('/reparar/costos', soloAdmin, async (req, res) => {
 
 router.get('/traslados', async (req, res) => {
   const almacenFiltro = req.query.almacen || '';
-  const filtroT = filtroTraslados(req.query, hoyISO());
-  const origen = req.query.origen || '';
+  const desde = (req.query.desde || '').trim() || null;
+  const hasta = (req.query.hasta || '').trim() || null;
+  const origen = req.query.origen || almacenFiltro || '';
 
   const [almacenes, historial, productos] = await Promise.all([
     pool.query(SQL_ALMACENES),
-    listarTraslados(pool, { almacenId: almacenFiltro || null, desde: filtroT.desde, hasta: filtroT.hasta, buscar: filtroT.buscar }),
+    listarTraslados(pool, { almacenId: almacenFiltro || null, desde, hasta, limite: 500 }),
     origen
       ? pool.query(
           `SELECT id, nombre, unidad, existencias, controla_stock
@@ -898,7 +898,8 @@ router.get('/traslados', async (req, res) => {
     almacenes: almacenes.rows,
     almacenFiltro,
     origen: origen ? String(origen) : '',
-    filtroT,
+    desde: desde || '',
+    hasta: hasta || '',
     productos: productos.rows,
     historial,
     hoy: hoyISO(),
@@ -1222,27 +1223,6 @@ router.post('/anulaciones/:id(\\d+)/rechazar', async (req, res) => {
   }
 });
 
-// ======================= ALMACENES (ficha de cada uno) =======================
-
-function diaDe(req) {
-  const hoy = hoyISO();
-  const d = String(req.query.dia || '');
-  return /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= hoy ? d : hoy;
-}
-
-router.get('/almacenes', async (req, res) => {
-  const dia = diaDe(req);
-  const { filas, total } = await fichas.lista(pool, { dia });
-  res.render('jefa/almacenes', { filas, total, dia, hoy: hoyISO(), activo: 'almacenes' });
-});
-
-router.get('/almacenes/:id(\\d+)', async (req, res) => {
-  const dia = diaDe(req);
-  const f = await fichas.ficha(pool, { almacenId: Number(req.params.id), dia });
-  if (!f) return res.status(404).render('404');
-  res.render('jefa/almacen_ficha', { ...f, hoy: hoyISO(), activo: 'almacenes' });
-});
-
 // ======================= ANÁLISIS DE INVENTARIO =======================
 
 router.get('/analisis', async (req, res) => {
@@ -1391,6 +1371,7 @@ router.get('/admin', soloAdmin, async (req, res) => {
     pool.query('SELECT * FROM regiones ORDER BY nombre'),
   ]);
   res.render('jefa/admin', {
+    almacenesCrean: await permisos.almacenesCrean(pool),
     almacenes: almacenes.rows,
     usuarios: usuarios.rows,
     regiones: regiones.rows,
@@ -1400,6 +1381,15 @@ router.get('/admin', soloAdmin, async (req, res) => {
     tempUsuario: req.query.u || null,
     activo: 'admin',
   });
+});
+
+// Encender o apagar «Los almacenes pueden crear productos».
+router.post('/admin/permisos/crear-productos', soloAdmin, async (req, res) => {
+  const si = req.body.valor === 'si';
+  await permisos.ponerAlmacenesCrean(pool, si, req.session.usuario.id);
+  res.redirect('/jefa/admin?ok=' + encodeURIComponent(si
+    ? 'Listo: los almacenes ya pueden crear productos en «Productos». Recuerda apagarlo cuando terminen.'
+    : 'Listo: los almacenes ya no pueden crear productos.'));
 });
 
 // ---------- Solicitudes de clave (solo el administrador) ----------

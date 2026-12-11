@@ -138,7 +138,7 @@
             <tr class="<%= it.activo ? '' : 'anulada' %>">
               <td><% if (it.activo) { %><input type="checkbox" name="ids" value="<%= it.id %>"><% } %></td>
               <td class="<%= esVariante ? 'cat-variante' : '' %>">
-                <% if (it.codigo) { %><small class="cat-codigo"><%= it.codigo %></small> <% } %><a href="/jefa/catalogo/item/<%= it.id %>"><b><%= esVariante ? it.variante : it.nombre %></b></a><%= it.activo ? '' : ' (quitado)' %>
+                <a href="/jefa/catalogo/item/<%= it.id %>"><b><%= esVariante ? it.variante : it.nombre %></b></a><%= it.activo ? '' : ' (quitado)' %>
                 <% if (esVariante) { %><span class="cat-otros"><%= it.nombre %></span><% } %>
                 <% if (it.otros) { %><span class="cat-otros">también: <%= it.otros %></span><% } %></td>
               <td><%= it.categoria || '—' %></td>
