@@ -77,6 +77,12 @@
       <span class="avatar" aria-hidden="true"><%= inicial %></span>
       <span class="quien-txt"><b><%= usuario.nombre %></b><small><%= usuario.usuario %></small></span>
     </div>
+    <div class="letra" title="Tamaño de la letra">
+      <span>Letra</span>
+      <button type="button" data-letra="1" title="Normal">A</button>
+      <button type="button" data-letra="2" title="Grande">A+</button>
+      <button type="button" data-letra="3" title="Muy grande">A++</button>
+    </div>
     <div class="barra-acciones">
       <form method="post" action="/logout"><button class="btn-salir" type="submit" title="Salir (<%= usuario.nombre %>)"><%- icono('salir') %><span class="t">Salir</span></button></form>
       <button class="barra-plegar" type="button" title="Achicar o agrandar el menú"><%- icono('plegar') %></button>
@@ -90,6 +96,22 @@
     b.dataset.clave = clave;
     try { p = localStorage.getItem(clave); } catch (e) {}
     if (p === '1' || (p === null && clave === 'menuMini:venta' && window.innerWidth < 1700)) b.classList.add('mini');
+    // Tamaño de la letra: se recuerda en este computador.
+    var h = document.documentElement, actual = '2';
+    try { actual = localStorage.getItem('letra') || '2'; } catch (e) {}
+    function marcar(n) {
+      b.querySelectorAll('[data-letra]').forEach(function (x) { x.classList.toggle('activo', x.dataset.letra === n); });
+    }
+    marcar(actual);
+    b.querySelectorAll('[data-letra]').forEach(function (x) {
+      x.addEventListener('click', function () {
+        var n = x.dataset.letra;
+        h.classList.remove('letra-1', 'letra-2', 'letra-3');
+        h.classList.add('letra-' + n);
+        try { localStorage.setItem('letra', n); } catch (e) {}
+        marcar(n);
+      });
+    });
   })();
 </script>
 <% if (modoPrueba) { %>

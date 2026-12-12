@@ -84,7 +84,9 @@
   function agregarItem(productoId) {
     const p = R.productos.find((x) => x.id === Number(productoId));
     if (!p) return;
-    const cant = Number(cantidad.value) || 1;
+    // 0 es válido: el botón solo pone el producto y la cantidad se escribe al facturar.
+    const escrita = String(cantidad.value).trim();
+    const cant = escrita === '' ? 1 : Math.max(0, Number(escrita) || 0);
     const ya = items.find((i) => i.producto_id === p.id);
     if (ya) ya.cantidad += cant;
     else items.push({ producto_id: p.id, cantidad: cant, nombre: p.nombre, precio: p.precio, unidad: p.unidad });
@@ -133,7 +135,7 @@
         .map(
           (i, idx) =>
             '<tr><td>' + esc(i.nombre) + '</td>' +
-            '<td class="n"><input class="in n" style="width:90px" type="number" min="0.01" step="0.01" ' +
+            '<td class="n"><input class="in n" style="width:90px" type="number" min="0" step="0.01" ' +
             'data-cant="' + idx + '" value="' + i.cantidad + '"></td>' +
             '<td class="n">' + fmt(i.precio) + '</td>' +
             '<td class="n">' + fmt(i.precio * i.cantidad) + '</td>' +
@@ -154,7 +156,7 @@
     const c = e.target.closest('[data-cant]');
     if (!c) return;
     const n = Number(c.value);
-    if (n > 0) {
+    if (c.value !== '' && n >= 0) {
       items[Number(c.dataset.cant)].cantidad = n;
       $('#rapidoTotal').textContent = fmt(items.reduce((a, i) => a + i.precio * i.cantidad, 0));
     }
@@ -183,7 +185,7 @@
     cuerpo.innerHTML = botones
       .map((b, i) => {
         const trae = b.items.length
-          ? b.items.map((it) => nfCant.format(it.cantidad) + ' × ' + esc(it.nombre) + (it.activo ? '' : ' (quitado del catálogo)')).join('<br>')
+          ? b.items.map((it) => (Number(it.cantidad) > 0 ? nfCant.format(it.cantidad) + ' × ' : '') + esc(it.nombre) + (it.activo ? '' : ' (quitado del catálogo)')).join('<br>')
           : '<i>sin productos</i>';
         return (
           '<tr' + (b.activo && b.completo ? '' : ' class="sin-stock"') + '>' +
