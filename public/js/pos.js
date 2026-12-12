@@ -113,8 +113,17 @@
     agregar(productoId, cantidad) {
       const p = A.productos.find((x) => x.id === Number(productoId));
       if (!p) return null;
-      agregarProducto(p, Number(cantidad) || 1);
+      const c = Number(cantidad);
+      agregarProducto(p, Number.isFinite(c) && c >= 0 ? c : 1);
       return p;
+    },
+    // Lleva el cursor a la primera línea que está en 0, para escribir la cantidad.
+    enfocarCero() {
+      const idx = items.findIndex((i) => !(Number(i.cantidad) > 0));
+      if (idx < 0) return false;
+      const campo = document.querySelector('#itemsFactura input[data-campo="cantidad"][data-idx="' + idx + '"]');
+      if (campo) { campo.focus(); campo.select(); }
+      return true;
     },
     enfocarBuscador() {
       buscar.focus();
@@ -829,6 +838,20 @@
   // ---------- Guardar ----------
   $('#btnCobrar').addEventListener('click', async () => {
     if (enviando) return;
+    // Lo que quedó en 0 (por ejemplo, de un botón rápido) no se factura.
+    const enCero = items.filter((i) => !(Number(i.cantidad) > 0));
+    if (enCero.length && enCero.length < items.length) {
+      if (!confirm('Estos productos están en 0 y no se van a facturar:\n' + enCero.map((i) => '· ' + i.descripcion).join('\n') + '\n\n¿Seguir sin ellos?')) {
+        window.POS.enfocarCero();
+        return;
+      }
+      items = items.filter((i) => Number(i.cantidad) > 0);
+      pintar();
+    } else if (enCero.length && enCero.length === items.length) {
+      alert('Escribe la cantidad de los productos (están en 0).');
+      window.POS.enfocarCero();
+      return;
+    }
     if (items.length === 0) {
       alert('Agrega al menos un producto a la venta.');
       return;

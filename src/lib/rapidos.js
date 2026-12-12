@@ -52,7 +52,7 @@ async function rapidosParaVender(pool, almacenId) {
       color: b.color,
       items: b.items.map((i) => ({ producto_id: i.producto_id, cantidad: i.cantidad })),
       // Para la ayuda del botón: «2 × Lámina, 1 × Omega».
-      resumen: b.items.map((i) => `${i.cantidad} × ${i.nombre}`).join(', '),
+      resumen: b.items.map((i) => (Number(i.cantidad) > 0 ? `${Number(i.cantidad)} × ` : '') + i.nombre).join(', '),
     }));
 }
 
@@ -61,7 +61,8 @@ function limpiarItems(items) {
   for (const it of items || []) {
     const producto_id = Number(it.producto_id);
     const cantidad = Number(it.cantidad);
-    if (!producto_id || !(cantidad > 0)) continue;
+    // Cantidad 0: el botón pone el producto y la cantidad se escribe al facturar.
+    if (!producto_id || !Number.isFinite(cantidad) || cantidad < 0) continue;
     const ya = limpio.find((x) => x.producto_id === producto_id);
     if (ya) ya.cantidad += cantidad;
     else limpio.push({ producto_id, cantidad });

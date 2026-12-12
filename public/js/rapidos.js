@@ -26,7 +26,7 @@
     const perdidos = [];
     for (const it of boton.items) {
       const p = window.POS.agregar(it.producto_id, it.cantidad);
-      if (p) puestos.push(nfCant.format(it.cantidad) + ' × ' + p.nombre);
+      if (p) puestos.push((Number(it.cantidad) > 0 ? nfCant.format(it.cantidad) + ' × ' : '') + p.nombre);
       else perdidos.push(it.producto_id);
     }
 
@@ -43,6 +43,8 @@
     } else {
       avisar('Agregado ' + puestos.join(', ') + '.');
     }
+    // Si el botón trae productos en 0, el cursor queda en la primera cantidad por escribir.
+    if (boton.items.some((it) => !(Number(it.cantidad) > 0))) setTimeout(() => window.POS.enfocarCero && window.POS.enfocarCero(), 0);
   }
 
   barra.addEventListener('click', (e) => {
