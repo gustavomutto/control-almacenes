@@ -17,7 +17,7 @@ const GRUPOS = {
   gastos: ['gasto', 'gasto_nuevo'],
   facturas: ['factura_anulada', 'factura_corregida', 'anulacion_solicitada', 'anulacion_rechazada'],
   inventario: ['compra', 'compra_anulada', 'traslado_recibido', 'devolucion', 'cierre_mes'],
-  almacenes: ['almacen'],
+  almacenes: ['almacen', 'permiso'],
 };
 const GRUPO_TEXTO = {
   precios: 'Precios y costos',
@@ -76,6 +76,7 @@ const QUE = {
   traslado_recibido: 'Traslado recibido',
   devolucion: 'Devolución de venta',
   cierre_mes: 'Cierre de mes',
+  permiso: 'Permiso',
 };
 
 // Una línea legible por cada registro.
@@ -88,7 +89,7 @@ function describir(fila) {
       .map(([k, [, d]]) => `${CAMPO[k] || k}: ${valorTexto(k, d)}`)
       .join(' · ');
   } else if (['factura_anulada', 'anulacion_solicitada', 'anulacion_rechazada', 'factura_corregida', 'compra',
-    'compra_anulada', 'traslado_recibido', 'devolucion', 'cierre_mes', 'ingreso_bloqueado'].includes(fila.tipo)) {
+    'compra_anulada', 'traslado_recibido', 'devolucion', 'cierre_mes', 'ingreso_bloqueado', 'permiso'].includes(fila.tipo)) {
     detalle = c.texto || '';
   } else {
     detalle = Object.entries(c)

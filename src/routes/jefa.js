@@ -19,6 +19,7 @@ const rec = require('../lib/recuperar');
 const anulaciones = require('../lib/anulaciones');
 const bitacora = require('../lib/bitacora');
 const compras = require('../lib/compras');
+const permisos = require('../lib/permisos');
 const analisis = require('../lib/analisis');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
 
@@ -1370,6 +1371,7 @@ router.get('/admin', soloAdmin, async (req, res) => {
     pool.query('SELECT * FROM regiones ORDER BY nombre'),
   ]);
   res.render('jefa/admin', {
+    almacenesCrean: await permisos.almacenesCrean(pool),
     almacenes: almacenes.rows,
     usuarios: usuarios.rows,
     regiones: regiones.rows,
@@ -1379,6 +1381,15 @@ router.get('/admin', soloAdmin, async (req, res) => {
     tempUsuario: req.query.u || null,
     activo: 'admin',
   });
+});
+
+// Encender o apagar «Los almacenes pueden crear productos».
+router.post('/admin/permisos/crear-productos', soloAdmin, async (req, res) => {
+  const si = req.body.valor === 'si';
+  await permisos.ponerAlmacenesCrean(pool, si, req.session.usuario.id);
+  res.redirect('/jefa/admin?ok=' + encodeURIComponent(si
+    ? 'Listo: los almacenes ya pueden crear productos en «Productos». Recuerda apagarlo cuando terminen.'
+    : 'Listo: los almacenes ya no pueden crear productos.'));
 });
 
 // ---------- Solicitudes de clave (solo el administrador) ----------

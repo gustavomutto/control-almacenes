@@ -557,3 +557,5 @@ tr.bajo-minimo td{background:#FFF8E6}
 .quitar-donde{border:1px solid var(--line);border-radius:6px;padding:16px;background:#fff8f7;max-width:720px}
 .quitar-donde .check{display:flex;gap:8px;align-items:center;margin:4px 0}
 .quitar-almacenes{display:flex;flex-wrap:wrap;gap:4px 18px;padding-left:26px}
+.panel.interruptor{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-left:4px solid #CBD5E1}
+.panel.interruptor.encendido{border-left-color:var(--green);background:#F3FAF6}

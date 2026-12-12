@@ -109,6 +109,8 @@ app.use((req, res, next) => {
 // Lo que haga esta petición en la base queda a nombre de quien entró (bitácora).
 app.use((req, res, next) => pool.conUsuario(req.session.usuario && req.session.usuario.id, next));
 
+const { almacenesCrean } = require('./lib/permisos');
+
 // Al administrador se le avisa en el menú si hay solicitudes de clave sin revisar.
 // Se consulta como mucho una vez por minuto.
 let pendientesClave = { n: 0, hasta: 0 };
@@ -120,6 +122,7 @@ app.use(async (req, res, next) => {
       pendientesClave = { n: rows[0].n, hasta: Date.now() + 60000 };
     }
     res.locals.solicitudesClave = pendientesClave.n;
+    res.locals.almacenesCreanAviso = await almacenesCrean(pool);
   } catch (err) {
     res.locals.solicitudesClave = 0;
   }

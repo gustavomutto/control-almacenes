@@ -67,7 +67,8 @@
       <%- L('/jefa/bitacora', activo === 'bitacora', 'inventario', 'Bitácora') %>
       <% if (usuario.rol === 'admin') { %>
         <%- L('/jefa/admin', activo === 'admin', 'admin', 'Almacenes y usuarios',
-              pendientesClave ? `<span class="nav-num" title="Solicitudes de clave sin revisar">${pendientesClave}</span>` : '') %>
+              (pendientesClave ? `<span class="nav-num" title="Solicitudes de clave sin revisar">${pendientesClave}</span>` : '') +
+              (typeof almacenesCreanAviso !== 'undefined' && almacenesCreanAviso ? '<span class="nav-num" style="background:var(--green)" title="Los almacenes pueden crear productos (encendido)">ON</span>' : '')) %>
       <% } %>
     <% } %>
   </nav>

@@ -25,6 +25,7 @@ const { inventarioExcel } = require('../lib/importar');
 const { revisarInventario, aplicarInventario, filasParaFormulario } = require('../lib/inventario');
 const { limpiarNombre, buscarPorNombre } = require('../lib/productos');
 const { catalogoActivo, MENSAJE_BLOQUEO } = require('../lib/catalogo');
+const { almacenesCrean } = require('../lib/permisos');
 const MENSAJE_SIN_CREAR = 'Los productos nuevos los crea la administración en el catálogo. Si falta uno, avísale.';
 const {
   listarRapidos,
@@ -59,6 +60,11 @@ router.use(async (req, res, next) => {
     res.locals.catalogoGeneral = await catalogoActivo(pool);
   } catch (err) {
     res.locals.catalogoGeneral = false;
+  }
+  try {
+    res.locals.puedeCrear = await almacenesCrean(pool);
+  } catch (err) {
+    res.locals.puedeCrear = false;
   }
   next();
 });
@@ -149,10 +155,13 @@ function montarCatalogo({ prefijo, destino, lugar, conPrecio, almacenDe, previos
   // Agregar. Si en ESTE almacén ya existe uno con ese nombre —escrito como sea: «TUBO 1/2»,
   // «tubo 1/2»— no se crea otro: se actualiza ese, y sus existencias no se tocan (para eso
   // está «Entró»). Si estaba quitado del catálogo, vuelve.
-  router.post(prefijo, pasos, bloqueo, async (req, res) => {
+  router.post(prefijo, pasos, async (req, res) => {
     try {
-      // Los productos los crea la administración (en el catálogo); los almacenes no.
-      if (req.session.usuario.rol === 'almacen') return responder(req, res, { destino, error: MENSAJE_SIN_CREAR });
+      // Los productos los crea la administración, salvo que haya encendido «Los almacenes pueden
+      // crear productos». Con el catálogo general, lo que cree la caja queda solo en su almacén.
+      if (!(await almacenesCrean(pool))) {
+        return responder(req, res, { destino, error: (await catalogoActivo(pool)) ? MENSAJE_BLOQUEO : MENSAJE_SIN_CREAR });
+      }
       const nombre = limpiarNombre(req.body.nombre);
       if (!nombre) return responder(req, res, { destino, error: 'El producto necesita un nombre.' });
       const almacenId = almacenDe(req);
