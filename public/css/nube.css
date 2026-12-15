@@ -1,0 +1,146 @@
+/* ===================== Estilo «nube» =====================
+   Claro y limpio (tipo Siigo Nube / POS Web): menú blanco con botones tipo tarjeta,
+   un solo color principal verde azulado, barra superior con la ruta y títulos en Sora.
+   Va encima de estilo.css: para volver al diseño anterior basta con no cargar este archivo. */
+:root{
+  --bg:#F3F6F7; --panel:#FFFFFF; --ink:#172B3A; --steel:#4E5F72; --line:#E3E9EC; --line-2:#EEF2F4;
+  --blue:#0EA894; --blue-2:#0B8577; --blue-soft:#E3F6F3; --amber:#F97316; --red:#DC2626; --green:#16A34A;
+  --side:#FFFFFF; --side-2:#F1F7F6; --side-txt:#1F3240;
+  --navy:#172B3A; --teal:#0EA894; --teal-dark:#0B8577; --teal-light:#E3F6F3;
+  --r:12px; --r-sm:8px;
+  --sombra:0 2px 10px rgba(23,43,58,.06);
+  --sombra-2:0 10px 30px rgba(23,43,58,.12);
+  --ancho-menu:252px;
+  --ft:"Sora","Inter","Segoe UI",system-ui,sans-serif;
+}
+a{color:var(--teal-dark)}
+
+/* ---------- Menú lateral blanco con botones tipo tarjeta ---------- */
+.barra{background:#fff;color:var(--ink);border-right:1px solid var(--line);box-shadow:none}
+.barra-cab{padding:18px 16px 14px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.marca{color:var(--navy)}
+.marca-logo{background:linear-gradient(135deg,var(--teal),#0A7F70);color:#fff;font-family:var(--ft);font-weight:700;border-radius:10px}
+.marca-txt strong{font-family:var(--ft);font-weight:700;letter-spacing:-.01em;color:var(--navy)}
+.marca-txt small{color:#6A7B8C}
+.barra-menu{color:var(--navy)}
+.barra-nav{padding:6px 14px 12px;scrollbar-color:#D7DFE3 transparent}
+.nav-grupo{color:#8494A3;padding:14px 4px 6px}
+.barra-nav a{color:var(--ink);background:#FBFCFC;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin:0 0 6px;font-weight:600;
+  transition:background .12s,border-color .12s,color .12s,box-shadow .12s}
+.barra-nav a .ico{opacity:.85;color:var(--teal-dark)}
+.barra-nav a:hover{background:#fff;border-color:var(--teal);color:var(--navy);box-shadow:var(--sombra)}
+.barra-nav a.activo{background:var(--teal);border-color:var(--teal);color:#fff;box-shadow:0 4px 12px rgba(14,168,148,.28)}
+.barra-nav a.activo .ico{color:#fff;opacity:1}
+.nav-num{background:var(--amber);color:#fff}
+.barra-nav a.activo .nav-num{background:#fff;color:var(--teal-dark)}
+.barra-pie{border-top:1px solid var(--line);background:#FBFCFC}
+.avatar{background:var(--teal);color:#fff}
+.quien-txt b{color:var(--navy)}
+.quien-txt small{color:#6A7B8C}
+.btn-salir{background:#FDECEC;border-color:#F8D3D3;color:var(--red)}
+.btn-salir:hover{background:var(--red);border-color:var(--red);color:#fff}
+.barra-plegar{border-color:var(--line);color:var(--steel);background:#fff}
+.barra-plegar:hover{color:var(--navy);background:var(--side-2)}
+.letra span{color:#6A7B8C}
+.letra button{border-color:var(--line);color:var(--navy);background:#fff}
+.letra button.activo{background:var(--teal);border-color:var(--teal);color:#fff}
+.barra.mini .barra-nav{padding:8px 10px}
+.barra.mini .barra-nav a{padding:10px 0;margin:0 0 6px}
+@media (max-width:980px){
+  .barra{border-right:0;border-bottom:1px solid var(--line)}
+  .barra-cab{border-bottom:0;margin:0}
+  .barra.abierta .barra-nav{border-top:1px solid var(--line)}
+}
+
+/* ---------- Barra superior: ruta, sede y fecha ---------- */
+.topbar{position:sticky;top:0;z-index:20;height:58px;display:flex;align-items:center;gap:16px;padding:0 28px;
+  background:rgba(255,255,255,.96);backdrop-filter:saturate(1.4) blur(6px);border-bottom:1px solid var(--line)}
+.barra ~ .topbar{margin-left:var(--ancho-menu);transition:margin-left .18s ease}
+.barra.mini ~ .topbar{margin-left:var(--ancho-menu-mini)}
+.ruta{display:flex;align-items:center;gap:8px;font-size:calc(13.5px*var(--fz,1));color:#6A7B8C;min-width:0;white-space:nowrap;overflow:hidden}
+.ruta a{color:#6A7B8C;text-decoration:none}
+.ruta a:hover{color:var(--teal-dark)}
+.ruta .sep{color:#C3CED3}
+.ruta .actual{color:var(--navy);font-weight:700}
+.topbar-der{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+.chip-sede{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;
+  font-size:calc(13px*var(--fz,1));font-weight:700;color:var(--navy)}
+.chip-sede::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--teal)}
+.topbar-fecha{font-size:calc(13px*var(--fz,1));color:#6A7B8C;font-weight:600}
+@media (max-width:980px){
+  .barra ~ .topbar,.barra.mini ~ .topbar{margin-left:0}
+  .topbar{position:static;height:auto;padding:10px 14px}
+  .topbar-fecha{display:none}
+}
+
+/* ---------- Contenido ---------- */
+main{padding:26px 30px}
+.panel{border-radius:var(--r);border-color:var(--line);box-shadow:var(--sombra);padding:22px 24px}
+.panel h2,.entrada-form h1,.entrada-form h2,.panel > h1{font-family:var(--ft);font-weight:700;letter-spacing:-.015em;color:var(--navy)}
+.panel h3{font-family:var(--ft);font-weight:600;color:var(--navy);letter-spacing:-.01em}
+.ayuda{color:var(--steel)}
+label.campo{color:#53657A}
+label.campo input,label.campo select,label.campo textarea,.in{border-color:#D8E0E4;border-radius:var(--r-sm)}
+label.campo input:focus,label.campo select:focus,label.campo textarea:focus,.in:focus{border-color:var(--teal);box-shadow:0 0 0 3px var(--teal-light);outline:none}
+
+/* Botones */
+.btn{border-radius:var(--r-sm)}
+.btn.prim{background:var(--teal);box-shadow:0 1px 2px rgba(14,168,148,.3)}
+.btn.prim:hover:not(:disabled){background:var(--teal-dark)}
+.btn.linea{border-color:#D8E0E4}
+.btn.linea:hover:not(:disabled){border-color:var(--teal);color:var(--teal-dark);background:#fff}
+.btn.amber{background:var(--amber);color:#fff}
+.btn.amber:hover:not(:disabled){background:#EA6A0C}
+.btn.peligro{border-color:#F8D3D3;color:var(--red)}
+.btn.peligro:hover:not(:disabled){background:#FDECEC}
+
+/* Tablas */
+table.tabla th{font-size:calc(11.5px*var(--fz,1));text-transform:uppercase;letter-spacing:.05em;color:#6A7B8C;background:#F7FAFA;border-bottom:2px solid var(--line)}
+table.tabla td{border-bottom-color:var(--line-2)}
+table.tabla tbody tr:hover td{background:#F8FBFB}
+table.tabla tfoot td{background:#F3F8F7}
+
+/* Tarjetas de números */
+.tarjeta{border-radius:var(--r);border-color:var(--line)}
+.tarjeta::before{background:#D3DEE2}
+.tarjeta.venta::before{background:var(--teal)}
+.tarjeta.margen::before{background:var(--green)}
+.tarjeta.margen strong{color:var(--green)}
+.tarjeta span{color:#6A7B8C}
+.tarjeta strong{color:var(--navy)}
+
+/* Pestañas, atajos y chips */
+.atajo{border-radius:999px}
+.atajo.activo{background:var(--teal);border-color:var(--teal);color:#fff}
+.chip.almacen{color:var(--teal-dark);background:var(--teal-light)}
+.mensaje.ok{background:#E7F6EC;border-color:#BFE6CC;color:#14532D}
+
+/* ---------- Facturar ---------- */
+.vista-pos{grid-template-columns:minmax(0,1fr) minmax(400px,40%)}
+.cobro .total strong{font-size:calc(36px*var(--fz,1))}
+.trabajo{border-radius:var(--r);box-shadow:var(--sombra);overflow:hidden}
+.buscador input{border-radius:10px;border-color:#D8E0E4}
+.buscador input:focus{border-color:var(--teal);box-shadow:0 0 0 3px var(--teal-light)}
+.cobro{background:var(--navy);border-radius:0 0 var(--r) var(--r)}
+.cobro .total strong{font-family:var(--ft);font-weight:700}
+.btn.cobrar{background:var(--teal);color:#fff;box-shadow:0 6px 16px rgba(14,168,148,.35)}
+.btn.cobrar:hover{background:var(--teal-dark)}
+.papel{border-radius:6px}
+
+/* Fichas de Almacenes */
+.ficha-almacen{border-top-color:var(--teal);border-radius:var(--r)}
+.fa-ver{color:var(--teal-dark)}
+.panel.interruptor.encendido{border-left-color:var(--teal);background:#F2FAF8}
+
+/* ---------- Entrada (login) ---------- */
+.entrada-lado{background:radial-gradient(1100px 520px at -10% 110%,rgba(14,168,148,.35),transparent 60%),
+  radial-gradient(900px 500px at 120% -10%,rgba(14,168,148,.30),transparent 60%),var(--navy)}
+.entrada-lado .marca-logo{background:linear-gradient(135deg,var(--teal),#0A7F70);color:#fff}
+.entrada-marca{font-family:var(--ft)}
+.entrada-frase h2{font-family:var(--ft);color:#fff}
+.entrada-puntos span::before{background:var(--teal)}
+
+/* Buscadores y listas sueltas (sin clase) dentro de las pantallas. */
+main input[type=search],main input[type=text]:not([class]),main input[type=date]:not([class]),main input[type=number]:not([class]),main select:not([class]){
+  padding:8px 11px;border:1px solid #D8E0E4;border-radius:var(--r-sm);background:#fff;color:var(--ink)}
+main input[type=search]:focus,main input[type=text]:not([class]):focus,main select:not([class]):focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 3px var(--teal-light)}

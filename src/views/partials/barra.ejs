@@ -1,8 +1,12 @@
 <%
   // Menú lateral. En el celular se vuelve una barra arriba con un botón para abrirlo.
-  const L = (href, clave, ico, texto, extra) =>
-    `<a href="${href}" class="${clave ? 'activo' : ''}" title="${texto}">${icono(ico)}<span class="t">${texto}</span>${extra || ''}</a>`;
-  const G = (texto) => `<div class="nav-grupo">${texto}</div>`;
+  // Para la ruta de la barra de arriba: en qué grupo y en qué opción del menú está.
+  let rutaGrupo = '', rutaActual = '', grupoEnCurso = '';
+  const L = (href, clave, ico, texto, extra) => {
+    if (clave && !rutaActual) { rutaActual = texto; rutaGrupo = grupoEnCurso; }
+    return `<a href="${href}" class="${clave ? 'activo' : ''}" title="${texto}">${icono(ico)}<span class="t">${texto}</span>${extra || ''}</a>`;
+  };
+  const G = (texto) => { grupoEnCurso = texto; return `<div class="nav-grupo">${texto}</div>`; };
   const rolTexto = usuario.rol === 'almacen' ? 'Facturación'
     : usuario.rol === 'inventario' ? 'Inventario' + (usuario.almacenNombre ? ' · ' + usuario.almacenNombre : '')
     : usuario.rol === 'admin' ? 'Administrador' : 'Vista general';
@@ -115,6 +119,22 @@
     });
   })();
 </script>
+<%
+  if (!rutaActual && String(activo || '').startsWith('inv-')) rutaActual = 'Inventario';
+  const sedeTexto = usuario.almacenNombre || (usuario.rol === 'admin' || usuario.rol === 'jefa' ? 'Todas las sedes' : '');
+  const fechaTexto = new Date().toLocaleDateString('es-CO', { timeZone: 'America/Bogota', weekday: 'long', day: 'numeric', month: 'long' });
+%>
+<div class="topbar">
+  <nav class="ruta" aria-label="Ruta">
+    <a href="/">Inicio</a>
+    <% if (rutaGrupo) { %><span class="sep">›</span><span><%= rutaGrupo %></span><% } %>
+    <% if (rutaActual) { %><span class="sep">›</span><span class="actual"><%= rutaActual %></span><% } %>
+  </nav>
+  <div class="topbar-der">
+    <span class="topbar-fecha"><%= fechaTexto.charAt(0).toUpperCase() + fechaTexto.slice(1) %></span>
+    <% if (sedeTexto) { %><span class="chip-sede"><%= sedeTexto %></span><% } %>
+  </div>
+</div>
 <% if (modoPrueba) { %>
 <div class="franja-prueba">COPIA DE PRUEBA — lo que hagas aquí no afecta los almacenes reales</div>
 <% } %>
