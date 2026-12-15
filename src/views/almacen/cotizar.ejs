@@ -62,7 +62,7 @@
 
 <script>
 window.APP = {
-  productos: <%- JSON.stringify(productos.map(p => ({ id: p.id, nombre: p.nombre, unidad: p.unidad, precio: Number(p.precio_venta), existencias: Number(p.existencias), stock: p.controla_stock }))) %>,
+  productos: <%- JSON.stringify(productos.map(p => ({ id: p.id, nombre: p.nombre, codigo: p.codigo || undefined, unidad: p.unidad, precio: Number(p.precio_venta), existencias: Number(p.existencias), stock: p.controla_stock }))) %>,
   metodos: [],
   almacenId: <%= almacen.id %>,
   editando: <%- editando ? JSON.stringify(editando) : 'null' %>,

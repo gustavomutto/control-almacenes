@@ -51,7 +51,11 @@
   function candidatos(texto) {
     const t = texto.trim().toLowerCase();
     if (!t) return [];
-    return A.productos.filter((p) => p.nombre.toLowerCase().includes(t)).slice(0, 8);
+    // Primero el código exacto (lector o escrito), luego códigos que empiezan así, luego el nombre.
+    const exacto = A.productos.filter((p) => p.codigo && p.codigo.toLowerCase() === t);
+    const porCodigo = A.productos.filter((p) => p.codigo && p.codigo.toLowerCase() !== t && p.codigo.toLowerCase().startsWith(t));
+    const porNombre = A.productos.filter((p) => p.nombre.toLowerCase().includes(t) && !exacto.includes(p) && !porCodigo.includes(p));
+    return exacto.concat(porCodigo, porNombre).slice(0, 8);
   }
 
   function pintarSugerencias() {
@@ -67,7 +71,7 @@
       .map(
         (p, idx) =>
           `<li data-id="${p.id}" class="${idx === marcada ? 'marcada' : ''}">
-             <span>${esc(p.nombre)}</span>
+             <span>${p.codigo ? '<small class="cat-codigo">' + esc(p.codigo) + '</small> ' : ''}${esc(p.nombre)}</span>
              <span class="sug-precio">${pesos(p.precio)}${p.stock ? ' · ' + nfCant.format(p.existencias) + ' ' + esc(p.unidad) : ''}</span>
            </li>`
       )

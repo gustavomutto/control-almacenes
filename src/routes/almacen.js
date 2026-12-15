@@ -25,6 +25,7 @@ const { inventarioExcel } = require('../lib/importar');
 const { revisarInventario, aplicarInventario, filasParaFormulario } = require('../lib/inventario');
 const { limpiarNombre, buscarPorNombre } = require('../lib/productos');
 const { catalogoActivo, MENSAJE_BLOQUEO } = require('../lib/catalogo');
+const historialLib = require('../lib/historial');
 const { almacenesCrean } = require('../lib/permisos');
 const MENSAJE_SIN_CREAR = 'Los productos nuevos los crea la administración en el catálogo. Si falta uno, avísale.';
 const {
@@ -364,7 +365,7 @@ async function pantallaFacturar(req, res, { desdeCotizacion = null } = {}) {
     cargarAlmacen(almacenId),
     pool.query(
       `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
-              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
        FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
        WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
@@ -506,7 +507,7 @@ async function crearDocumento({ almacenId, usuarioId, tipo, cuerpo }) {
     if (ids.length > 0) {
       const { rows } = await client.query(
         `SELECT p.id, p.precio_costo, p.precio_venta, p.existencias, p.controla_stock, p.nombre,
-                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
            FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
           WHERE p.almacen_id = $1 AND p.id = ANY($2::int[])`,
         [almacenId, ids]
@@ -749,7 +750,7 @@ async function actualizarDocumento({ documentoId, almacenId, usuario, cuerpo }) 
     if (ids.length > 0) {
       const { rows } = await client.query(
         `SELECT p.id, p.precio_costo, p.precio_venta, p.existencias, p.controla_stock, p.nombre,
-                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+                ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
            FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
           WHERE p.almacen_id = $1 AND p.id = ANY($2::int[])`,
         [almacenId, ids]
@@ -898,7 +899,7 @@ router.get('/cotizar', async (req, res) => {
     cargarAlmacen(almacenId),
     pool.query(
       `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
-              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
        FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
        WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
@@ -1133,7 +1134,7 @@ router.get('/documentos/:id/editar', async (req, res) => {
     cargarAlmacen(almacenId),
     pool.query(
       `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
-              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
        FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
        WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
@@ -1357,7 +1358,7 @@ router.get('/rapidos', async (req, res) => {
     listarRapidos(pool, almacenId),
     pool.query(
       `SELECT p.id, p.nombre, p.unidad, p.precio_venta, p.existencias, p.controla_stock,
-              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores
+              ${colores.SQL_USA_COLOR} AS usa_color, ${colores.SQL_COLORES} AS colores, c.codigo
        FROM productos p LEFT JOIN catalogo c ON c.id = p.catalogo_id
        WHERE p.almacen_id = $1 AND p.activo = true ORDER BY p.nombre`,
       [almacenId]
@@ -1856,6 +1857,13 @@ router.post('/bodega/importar/aplicar', conBodega, async (req, res) => {
   }
 });
 
+// Fechas y texto con que se buscan los traslados (por defecto, los últimos 30 días).
+function filtroDe(req) {
+  const f = historialLib.filtroTraslados(req.query, hoyISO());
+  req.filtroT = f;
+  return { desde: f.desde, hasta: f.hasta, buscar: f.buscar };
+}
+
 // Despachar desde la bodega: la misma hoja de traslado, pero el origen es la bodega.
 router.get('/bodega/traslados', conBodega, async (req, res) => {
   const [almacen, destinos, productos, historial] = await Promise.all([
@@ -1866,11 +1874,12 @@ router.get('/bodega/traslados', conBodega, async (req, res) => {
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [req.bodega.id]
     ),
-    listarTraslados(pool, { almacenId: req.bodega.id, limite: 300 }),
+    listarTraslados(pool, { almacenId: req.bodega.id, ...filtroDe(req) }),
   ]);
   const llegandoBodega = await porRecibir(pool, [req.bodega.id]);
 
   res.render('almacen/bodega_traslados', {
+    filtroT: req.filtroT,
     porRecibir: llegandoBodega,
     almacen,
     bodega: req.bodega,
@@ -1971,7 +1980,7 @@ router.get('/traslados', async (req, res) => {
        FROM productos WHERE almacen_id = $1 AND activo = true ORDER BY nombre`,
       [almacenId]
     ),
-    listarTraslados(pool, { almacenId, limite: 300 }),
+    listarTraslados(pool, { almacenId, ...filtroDe(req) }),
   ]);
   const llegando = await porRecibir(pool, [almacenId]);
 
@@ -1980,6 +1989,7 @@ router.get('/traslados', async (req, res) => {
   ]);
 
   res.render('almacen/traslados', {
+    filtroT: req.filtroT,
     porRecibir: llegando,
     almacen,
     destinos: destinos.rows,

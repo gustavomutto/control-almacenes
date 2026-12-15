@@ -848,3 +848,8 @@ ALTER TABLE movimientos_inventario DROP CONSTRAINT IF EXISTS movimientos_inventa
 ALTER TABLE movimientos_inventario ADD CONSTRAINT movimientos_inventario_tipo_check
   CHECK (tipo IN ('entrada','venta','ajuste','anulacion','traslado','salida','devolucion'));
 ALTER TABLE movimientos_inventario ADD COLUMN IF NOT EXISTS devolucion_id INTEGER REFERENCES devoluciones(id) ON DELETE SET NULL;
+
+-- Código interno de cada producto del catálogo (el que se escribe o se lee con lector al facturar).
+ALTER TABLE catalogo ADD COLUMN IF NOT EXISTS codigo TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS catalogo_codigo_unico ON catalogo (upper(codigo))
+  WHERE activo AND codigo IS NOT NULL AND codigo <> '';

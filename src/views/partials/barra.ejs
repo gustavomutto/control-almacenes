@@ -44,6 +44,7 @@
     <% } else { %>
       <%- G('Resumen') %>
       <%- L('/jefa', activo === 'panel', 'hoy', 'Hoy') %>
+      <%- L('/jefa/almacenes', activo === 'almacenes', 'bodega', 'Almacenes') %>
       <%- L('/jefa/cajas', activo === 'cajas', 'cajas', 'Cajas') %>
       <%- L('/jefa/reporte', activo === 'reporte', 'reporte', 'Reporte mensual') %>
       <%- L('/jefa/productos', activo === 'productos', 'porProducto', 'Por producto') %>

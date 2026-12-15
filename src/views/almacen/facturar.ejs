@@ -101,7 +101,7 @@
 
 <script>
 window.APP = {
-  productos: <%- JSON.stringify(productos.map(p => ({ id: p.id, nombre: p.nombre, unidad: p.unidad, precio: Number(p.precio_venta), existencias: Number(p.existencias), stock: p.controla_stock, usaColor: Boolean(p.usa_color), colores: p.usa_color ? (p.colores || []) : undefined }))).replace(/</g, '\\u003c') %>,
+  productos: <%- JSON.stringify(productos.map(p => ({ id: p.id, nombre: p.nombre, codigo: p.codigo || undefined, unidad: p.unidad, precio: Number(p.precio_venta), existencias: Number(p.existencias), stock: p.controla_stock, usaColor: Boolean(p.usa_color), colores: p.usa_color ? (p.colores || []) : undefined }))).replace(/</g, '\\u003c') %>,
   metodos: <%- JSON.stringify((almacen.metodos_pago || 'Efectivo,Transferencia').split(',').map(s => s.trim()).filter(Boolean)) %>,
   almacenId: <%= almacen.id %>,
   editando: <%- editando ? JSON.stringify(editando) : 'null' %>,
