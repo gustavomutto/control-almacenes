@@ -116,9 +116,18 @@ Pruebas: `npm test`. Revisión de tipos: `npm run lint`.
    - `TZ` = `America/Bogota`
 4. **Settings → Networking → Generate Domain** para tener la URL pública.
 
-`railway.json` ya le dice a Railway cómo construir, que antes de cada despliegue aplique las
-migraciones y el seed (`npm run db:migrate && npm run db:seed`, que no duplica nada) y que
-verifique la salud en `/api/salud`.
+5. En **Settings → Deploy** del servicio de la aplicación (Railway ya no lee `railway.json` en
+   servicios nuevos; el archivo queda como referencia de estos valores):
+   - Pre-deploy command: `npm run db:migrate && npm run db:seed` (crea/actualiza las tablas y el
+     administrador; no duplica nada)
+   - Start command: `npm run start`
+   - Healthcheck path: `/api/salud`
+
+### Despliegue actual
+
+El proyecto `control-almacenes-v2` en Railway tiene la aplicación (servicio `app`, que se
+despliega solo con cada push a la rama `claude/happy-ride-a0do9c`) y su PostgreSQL. Para
+publicar desde `main`, cambia la rama en *Settings → Source* del servicio.
 
 ## Pendiente para siguientes fases
 
