@@ -23,7 +23,7 @@ export async function iniciarSesion(_: EstadoLogin, form: FormData): Promise<Est
   }
 
   const [u] = await db
-    .select({ id: schema.usuarios.id, claveHash: schema.usuarios.claveHash, activo: schema.usuarios.activo })
+    .select({ id: schema.usuarios.id, claveHash: schema.usuarios.claveHash, activo: schema.usuarios.activo, rol: schema.usuarios.rol })
     .from(schema.usuarios)
     .where(eq(sql`lower(${schema.usuarios.usuario})`, usuario));
 
@@ -38,8 +38,9 @@ export async function iniciarSesion(_: EstadoLogin, form: FormData): Promise<Est
   fallos.delete(usuario);
   await db.update(schema.usuarios).set({ ultimoIngreso: new Date() }).where(eq(schema.usuarios.id, u.id));
   await crearSesion(u.id);
-  // Solo rutas internas (evita redirigir a otro sitio).
-  redirect(volver.startsWith('/') && !volver.startsWith('//') ? volver : '/');
+  // Solo rutas internas (evita redirigir a otro sitio). El administrador de ventas empieza en su panel.
+  const destino = volver.startsWith('/') && !volver.startsWith('//') ? volver : '/';
+  redirect(destino === '/' && u.rol === 'VENTAS' ? '/ventas' : destino);
 }
 
 export async function cerrarSesion() {

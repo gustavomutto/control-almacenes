@@ -6,6 +6,7 @@ import { and, eq, inArray, type SQL, type AnyColumn } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { idSesion } from './sesion';
 import { puede, type Permiso } from './permisos';
+import type { Rol } from '@/db/schema';
 
 const { usuarios, almacenes, regiones } = schema;
 
@@ -13,7 +14,7 @@ export type UsuarioActual = {
   id: number;
   nombre: string;
   usuario: string;
-  rol: 'ADMIN' | 'CONTADOR' | 'CAJERO';
+  rol: Rol;
   regionId: number | null;
   almacenId: number | null;
   almacenNombre: string | null;
@@ -70,12 +71,12 @@ export async function exigirPermiso(permiso: Permiso): Promise<UsuarioActual> {
 
 /**
  * Almacenes que el usuario puede ver. `null` = todos.
- *   ADMIN → todos
+ *   ADMIN, VENTAS → todos
  *   CONTADOR → los de su región, o todos si no tiene región
  *   CAJERO → solo el suyo
  */
 export const almacenesPermitidos = cache(async (u: UsuarioActual): Promise<number[] | null> => {
-  if (u.rol === 'ADMIN') return null;
+  if (u.rol === 'ADMIN' || u.rol === 'VENTAS') return null;
   if (u.rol === 'CAJERO') return u.almacenId ? [u.almacenId] : [];
   if (u.regionId) {
     const filas = await db.select({ id: almacenes.id }).from(almacenes).where(eq(almacenes.regionId, u.regionId));

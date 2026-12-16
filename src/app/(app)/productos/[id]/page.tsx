@@ -1,49 +1,60 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { History } from 'lucide-react';
 import { db, schema } from '@/db';
-import { cant, pesos } from '@/lib/formato';
+import { pesos } from '@/lib/formato';
 import { requerirPermiso } from '@/lib/usuario';
-import { Encabezado } from '@/components/ui';
+import { Aviso, Encabezado, Estado, Etiqueta, Vacio } from '@/components/ui';
 import { FormProducto } from '../formulario';
+import { GrillaInventario } from '../grilla-inventario';
 
-export default async function ProductoDetalle({ params }: { params: Promise<{ id: string }> }) {
+export default async function ProductoDetalle({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ nuevo?: string }> }) {
   await requerirPermiso('catalogo');
   const { id } = await params;
+  const { nuevo } = await searchParams;
   const p = await db.query.productos.findFirst({ where: (x, { eq }) => eq(x.id, Number(id)) });
   if (!p) notFound();
   const { existencias: e, almacenes: a, regiones: r } = schema;
-  const porAlmacen = await db
-    .select({ almacenId: a.id, almacen: a.nombre, region: r.nombre, cantidad: e.cantidad, costo: e.costoPromedio, precio: e.precioVenta })
-    .from(e)
-    .innerJoin(a, eq(a.id, e.almacenId))
+  const filas = await db
+    .select({ almacenId: a.id, almacen: a.nombre, region: r.nombre, cantidad: e.cantidad, costo: e.costoPromedio, precio: e.precioVenta, minimo: e.stockMinimo })
+    .from(a)
     .innerJoin(r, eq(r.id, a.regionId))
-    .where(eq(e.productoId, p.id))
+    .leftJoin(e, and(eq(e.almacenId, a.id), eq(e.productoId, p.id)))
+    .where(eq(a.activo, true))
     .orderBy(r.nombre, a.nombre);
+  const grilla = filas.map((f) => ({ ...f, cantidad: f.cantidad ?? 0, costo: f.costo ?? 0, minimo: f.minimo ?? 0 }));
+
   return (
     <>
-      <Encabezado titulo={p.nombre} sub={p.codigo}><Link href="/productos" className="btn">← Catálogo</Link></Encabezado>
-      <div className="tarjeta mb-5 p-4"><FormProducto producto={p} /></div>
-      <div className="tarjeta overflow-x-auto">
-        <div className="border-b px-4 py-3 font-semibold">Por almacén</div>
-        <table className="tabla">
-          <thead><tr><th>Región</th><th>Almacén</th><th className="num">Existencias</th><th className="num">Costo prom.</th><th className="num">Precio de venta</th><th className="num">Margen</th></tr></thead>
-          <tbody>
-            {porAlmacen.map((x) => {
-              const precio = x.precio ?? p.precioVenta;
-              return (
-                <tr key={x.almacenId}>
-                  <td>{x.region}</td>
-                  <td><Link className="text-marca-600 hover:underline" href={`/inventario/${p.id}?almacen=${x.almacenId}`}>{x.almacen}</Link></td>
-                  <td className="num">{cant(x.cantidad)}</td>
-                  <td className="num">{pesos(x.costo)}</td>
-                  <td className="num">{pesos(precio)}{x.precio != null && <span className="ml-1 text-xs text-sky-700">especial</span>}</td>
-                  <td className="num">{precio > 0 ? `${Math.round(((precio - x.costo) / precio) * 100)} %` : ''}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <Encabezado
+        volver={{ href: '/productos', texto: 'Catálogo' }}
+        titulo={p.nombre}
+        sub={<span className="inline-flex flex-wrap items-center gap-2"><span className="font-mono">{p.codigo}</span><Etiqueta>{p.unidad}</Etiqueta>{p.categoria && <Etiqueta>{p.categoria}</Etiqueta>}<Estado valor={p.activo ? 'ACTIVO' : 'INACTIVO'} /></span>}
+      >
+        <span className="text-sm text-slate-500">Precio general <span className="font-semibold text-slate-900 tabular-nums">{pesos(p.precioVenta)}</span> + IVA {p.ivaPct} %</span>
+      </Encabezado>
+
+      {nuevo && <div className="mb-5"><Aviso tipo="ok">Producto creado. Ahora escribe la cantidad y el costo que tiene cada almacén y guarda.</Aviso></div>}
+
+      <div className="tarjeta mb-6 overflow-hidden">
+        <div className="tarjeta-cabeza">
+          <div>
+            <div className="tarjeta-titulo">Inventario por almacén</div>
+            <div className="text-xs text-slate-500">Un solo producto para todos; cada almacén con su cantidad, costo y precio</div>
+          </div>
+          {filas[0] && <Link href={`/inventario/${p.id}?almacen=${filas[0].almacenId}`} className="btn btn-chico"><History /> Kardex</Link>}
+        </div>
+        {grilla.length ? (
+          <GrillaInventario productoId={p.id} precioGeneral={p.precioVenta} filas={grilla} controlaStock={p.controlaStock} />
+        ) : (
+          <Vacio accion={<Link href="/admin/almacenes" className="btn-primario">Crear almacenes</Link>}>Todavía no hay almacenes.</Vacio>
+        )}
+      </div>
+
+      <div className="tarjeta">
+        <div className="tarjeta-cabeza"><div className="tarjeta-titulo">Datos del producto</div></div>
+        <div className="p-5"><FormProducto producto={p} /></div>
       </div>
     </>
   );

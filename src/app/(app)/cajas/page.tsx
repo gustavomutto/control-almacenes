@@ -9,7 +9,7 @@ import { resumenTurno } from '@/lib/caja';
 export const metadata = { title: 'Cierres de caja' };
 
 export default async function CierresCaja({ searchParams }: { searchParams: Promise<{ desde?: string; hasta?: string }> }) {
-  const u = await requerirPermiso('reportes');
+  const u = await requerirPermiso('ventas');
   const sp = await searchParams;
   const base = rango(sp.desde, sp.hasta);
   const desde = sp.desde ? base.desde : sumarDias(base.hasta, -7);

@@ -1,10 +1,11 @@
 import Link from 'next/link';
+import { Plus } from 'lucide-react';
 import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { entreFechas, rango } from '@/lib/fechas-filtro';
 import { fechaHora, pesos } from '@/lib/formato';
 import { puede } from '@/lib/permisos';
-import { almacenesPermitidos, filtroAlmacenes, listaAlmacenes, requerirUsuario } from '@/lib/usuario';
+import { almacenesPermitidos, filtroAlmacenes, listaAlmacenes, requerirPermiso } from '@/lib/usuario';
 import { Encabezado, Estado, Kpi, Paginacion, Vacio } from '@/components/ui';
 
 export const metadata = { title: 'Facturas' };
@@ -13,7 +14,7 @@ const POR_PAGINA = 50;
 type Busqueda = { desde?: string; hasta?: string; almacen?: string; estado?: string; q?: string; pagina?: string };
 
 export default async function FacturasPage({ searchParams }: { searchParams: Promise<Busqueda> }) {
-  const u = await requerirUsuario();
+  const u = await requerirPermiso('verDocumentos');
   const sp = await searchParams;
   const verCostos = puede(u.rol, 'verCostos');
   const { facturas: f, clientes, almacenes, cajas, usuarios } = schema;
@@ -78,7 +79,7 @@ export default async function FacturasPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <Encabezado titulo="Facturas" sub={q ? `Buscando «${q}» en todas las fechas` : desde === hasta ? `Del ${desde}` : `Del ${desde} al ${hasta}`}>
-        {puede(u.rol, 'facturar') && <Link href="/facturar" className="btn-primario">+ Facturar</Link>}
+        {puede(u.rol, 'facturar') && <Link href="/facturar" className="btn-primario"><Plus /> Facturar</Link>}
       </Encabezado>
 
       <div className={`mb-5 grid gap-4 ${verCostos ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
@@ -132,7 +133,7 @@ export default async function FacturasPage({ searchParams }: { searchParams: Pro
             <tbody>
               {filas.slice(0, POR_PAGINA).map((x) => (
                 <tr key={x.id} className={`hover:bg-slate-50 ${x.estado === 'ANULADA' ? 'text-slate-400' : ''}`}>
-                  <td><Link href={`/facturas/${x.id}`} className="font-medium text-marca-600 hover:underline">{x.prefijo}-{x.numero}</Link></td>
+                  <td><Link href={`/facturas/${x.id}`} className="font-medium enlace">{x.prefijo}-{x.numero}</Link></td>
                   <td>{fechaHora(x.creadoEn)}</td>
                   <td>{x.cliente}</td>
                   {multi && <td>{x.almacen}</td>}

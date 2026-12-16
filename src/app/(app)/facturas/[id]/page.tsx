@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { fechaHora, numeroCotizacion, pesos } from '@/lib/formato';
 import { puede } from '@/lib/permisos';
-import { puedeVerAlmacen, requerirUsuario } from '@/lib/usuario';
+import { puedeVerAlmacen, requerirPermiso } from '@/lib/usuario';
 import { DocumentoVista } from '@/components/documento-vista';
 import { FormAnular } from '@/components/form-anular';
 import { Aviso, Encabezado, Estado } from '@/components/ui';
@@ -13,7 +13,7 @@ import { accionAnularFactura } from './actions';
 const METODO: Record<string, string> = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia' };
 
 export default async function FacturaDetalle({ params }: { params: Promise<{ id: string }> }) {
-  const u = await requerirUsuario();
+  const u = await requerirPermiso('verDocumentos');
   const { id } = await params;
   const { facturas, facturaItems, facturaPagos, clientes, almacenes, cajas, usuarios, cotizaciones } = schema;
   const [r] = await db

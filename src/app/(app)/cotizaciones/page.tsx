@@ -1,10 +1,11 @@
 import Link from 'next/link';
+import { Plus } from 'lucide-react';
 import { and, desc, eq, gte, ilike, lt, or, sql, type SQL } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { estadoVisible } from '@/lib/cotizaciones';
 import { fecha, hoyISO, numeroCotizacion, pesos } from '@/lib/formato';
 import { puede } from '@/lib/permisos';
-import { almacenesPermitidos, filtroAlmacenes, listaAlmacenes, requerirUsuario } from '@/lib/usuario';
+import { almacenesPermitidos, filtroAlmacenes, listaAlmacenes, requerirPermiso } from '@/lib/usuario';
 import { Encabezado, Estado, Kpi, Paginacion, Vacio } from '@/components/ui';
 
 export const metadata = { title: 'Cotizaciones' };
@@ -13,7 +14,7 @@ const POR_PAGINA = 30;
 type Busqueda = { estado?: string; almacen?: string; q?: string; pagina?: string };
 
 export default async function CotizacionesPage({ searchParams }: { searchParams: Promise<Busqueda> }) {
-  const u = await requerirUsuario();
+  const u = await requerirPermiso('verCotizaciones');
   const sp = await searchParams;
   const { cotizaciones: c, clientes, almacenes, facturas } = schema;
   const permitidos = await almacenesPermitidos(u);
@@ -42,8 +43,8 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
       total: c.total,
       cliente: clientes.nombre,
       almacen: almacenes.nombre,
-      factura: sql<string | null>`(SELECT f.prefijo || '-' || f.numero FROM ${facturas} f WHERE f.cotizacion_id = ${c.id} AND f.estado = 'EMITIDA' LIMIT 1)`,
-      facturaId: sql<number | null>`(SELECT f.id FROM ${facturas} f WHERE f.cotizacion_id = ${c.id} AND f.estado = 'EMITIDA' LIMIT 1)`,
+      factura: sql<string | null>`(SELECT f.prefijo || '-' || f.numero FROM ${facturas} f WHERE f.cotizacion_id = "cotizaciones"."id" AND f.estado = 'EMITIDA' LIMIT 1)`,
+      facturaId: sql<number | null>`(SELECT f.id FROM ${facturas} f WHERE f.cotizacion_id = "cotizaciones"."id" AND f.estado = 'EMITIDA' LIMIT 1)`,
     })
     .from(c)
     .innerJoin(clientes, eq(clientes.id, c.clienteId))
@@ -80,7 +81,7 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
   return (
     <>
       <Encabezado titulo="Cotizaciones" sub="Precios que se le prometen al cliente por un tiempo. No mueven inventario.">
-        {puede(u.rol, 'cotizar') && <Link href="/cotizaciones/nueva" className="btn-primario">+ Nueva cotización</Link>}
+        {puede(u.rol, 'cotizar') && <Link href="/cotizaciones/nueva" className="btn-primario"><Plus /> Nueva cotización</Link>}
       </Encabezado>
 
       <div className="mb-5 grid gap-4 sm:grid-cols-3">
@@ -132,7 +133,7 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
                 const ev = estadoVisible(f);
                 return (
                   <tr key={f.id} className="hover:bg-slate-50">
-                    <td><Link href={`/cotizaciones/${f.id}`} className="font-medium text-marca-600 hover:underline">{numeroCotizacion(f.numero)}</Link></td>
+                    <td><Link href={`/cotizaciones/${f.id}`} className="font-medium enlace">{numeroCotizacion(f.numero)}</Link></td>
                     <td>{fecha(f.creadoEn)}</td>
                     <td>{f.cliente}</td>
                     {almacenesLista.length > 1 && <td className="text-slate-600">{f.almacen}</td>}

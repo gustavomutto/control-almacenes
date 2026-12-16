@@ -2,6 +2,8 @@
  * Datos iniciales. Se puede correr las veces que sea: no duplica nada.
  *
  *  - Siempre: el administrador (ADMIN_USUARIO / ADMIN_CLAVE) y el cliente «Consumidor final».
+ *  - Si hay ADMIN2_CLAVE: el administrador de ventas (ADMIN2_USUARIO, por defecto «admin2»),
+ *    que solo ve el dinero vendido.
  *  - Con SEED_DEMO=true: regiones Santa Marta y Valledupar, dos almacenes con sus cajas,
  *    un contador, cajeros, productos y existencias para probar.
  */
@@ -22,7 +24,7 @@ async function asegurarUsuario(datos: {
   usuario: string;
   nombre: string;
   clave: string;
-  rol: 'ADMIN' | 'CONTADOR' | 'CAJERO';
+  rol: 'ADMIN' | 'CONTADOR' | 'CAJERO' | 'VENTAS';
   almacenId?: number;
   regionId?: number;
 }) {
@@ -71,6 +73,15 @@ async function main() {
     rol: 'ADMIN',
   });
 
+  if (process.env.ADMIN2_CLAVE) {
+    await asegurarUsuario({
+      usuario: process.env.ADMIN2_USUARIO || 'admin2',
+      nombre: 'Administrador de ventas',
+      clave: process.env.ADMIN2_CLAVE,
+      rol: 'VENTAS',
+    });
+  }
+
   const [cf] = await db.select().from(clientes).where(eq(clientes.documento, '222222222222'));
   if (!cf) {
     await db.insert(clientes).values({ tipoDocumento: 'CC', documento: '222222222222', nombre: 'Consumidor final' });
@@ -83,6 +94,7 @@ async function main() {
     const a2 = await asegurarAlmacen('Santa Marta Rodadero', sm, 'SMR', ['Caja 1']);
     const a3 = await asegurarAlmacen('Valledupar Principal', vp, 'VUP', ['Caja 1', 'Caja 2']);
 
+    await asegurarUsuario({ usuario: 'ventas', nombre: 'Administrador de ventas (demo)', clave: 'Demo123*', rol: 'VENTAS' });
     await asegurarUsuario({ usuario: 'contador', nombre: 'Contador general', clave: 'Demo123*', rol: 'CONTADOR' });
     await asegurarUsuario({ usuario: 'contador.vup', nombre: 'Contador Valledupar', clave: 'Demo123*', rol: 'CONTADOR', regionId: vp });
     await asegurarUsuario({ usuario: 'cajero.smc', nombre: 'Cajero Santa Marta Centro', clave: 'Demo123*', rol: 'CAJERO', almacenId: a1 });

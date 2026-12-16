@@ -6,6 +6,7 @@ import { and, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '@/db';
 import { mensajeError } from '@/lib/documentos';
+import { fijarInventario, type FilaInventario } from '@/lib/entradas';
 import { exigirPermiso, ErrorNegocio } from '@/lib/usuario';
 
 const productoSchema = z.object({
@@ -41,6 +42,34 @@ export async function accionGuardarProducto(_: Estado, form: FormData): Promise<
   } catch (err) {
     return { error: mensajeError(err) };
   }
-  if (nuevoId) redirect('/productos?creado=1');
+  if (nuevoId) redirect(`/productos/${nuevoId}?nuevo=1`);
   return { ok: 'Cambios guardados.' };
+}
+
+/** Guarda la grilla de inventario por almacén de un producto (campos `cantidad_<almacenId>`, etc.). */
+export async function accionFijarInventario(_: Estado, form: FormData): Promise<Estado> {
+  try {
+    const u = await exigirPermiso('entradas');
+    const productoId = Number(form.get('productoId'));
+    const ids = form.getAll('almacenId').map(Number).filter(Boolean);
+    const num = (k: string) => {
+      const t = String(form.get(k) ?? '').trim();
+      return t === '' ? null : Number(t);
+    };
+    const filas: FilaInventario[] = ids.map((id) => ({
+      almacenId: id,
+      cantidad: num(`cantidad_${id}`) ?? 0,
+      costo: num(`costo_${id}`) ?? 0,
+      precioVenta: num(`precio_${id}`),
+      stockMinimo: num(`minimo_${id}`) ?? 0,
+    }));
+    if (filas.some((f) => [f.cantidad, f.costo, f.stockMinimo, f.precioVenta ?? 0].some((v) => Number.isNaN(v)))) {
+      throw new ErrorNegocio('Revisa los números: hay un valor que no se entiende.');
+    }
+    const r = await fijarInventario(u, productoId, filas, String(form.get('nota') ?? ''));
+    revalidatePath(`/productos/${productoId}`);
+    return { ok: r.cambios ? `Inventario guardado en ${r.cambios} almacén${r.cambios === 1 ? '' : 'es'}.` : 'No había cambios.' };
+  } catch (err) {
+    return { error: mensajeError(err) };
+  }
 }

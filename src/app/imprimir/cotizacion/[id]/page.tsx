@@ -3,11 +3,11 @@ import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { estadoVisible } from '@/lib/cotizaciones';
 import { fecha, fechaHora, numeroCotizacion } from '@/lib/formato';
-import { puedeVerAlmacen, requerirUsuario } from '@/lib/usuario';
+import { puedeVerAlmacen, requerirPermiso } from '@/lib/usuario';
 import { HojaImpresion } from '@/components/hoja-impresion';
 
 export default async function ImprimirCotizacion({ params }: { params: Promise<{ id: string }> }) {
-  const u = await requerirUsuario();
+  const u = await requerirPermiso('verCotizaciones');
   const { id } = await params;
   const c = await db.query.cotizaciones.findFirst({ where: (x, { eq }) => eq(x.id, Number(id)) });
   if (!c || !(await puedeVerAlmacen(u, c.almacenId))) notFound();

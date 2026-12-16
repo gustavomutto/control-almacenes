@@ -93,3 +93,81 @@ export async function ajustarExistencia(u: UsuarioActual, almacenId: number, pro
     return { delta };
   });
 }
+
+export type FilaInventario = {
+  almacenId: number;
+  cantidad: number;
+  costo: number;
+  /** Precio especial de ese almacén; null = usa el precio general del catálogo. */
+  precioVenta: number | null;
+  stockMinimo: number;
+};
+
+/**
+ * Inventario unificado: el administrador fija, para un producto, la cantidad, el costo unitario,
+ * el precio especial y el mínimo de cada almacén. Lo que cambie de cantidad o costo queda en el
+ * kardex como AJUSTE (con su nota), así se sabe quién cargó qué y cuándo.
+ */
+export async function fijarInventario(u: UsuarioActual, productoId: number, filas: FilaInventario[], nota: string) {
+  for (const f of filas) {
+    if (!(f.cantidad >= 0)) throw new ErrorNegocio('Las cantidades no pueden ser negativas.');
+    if (!(f.costo >= 0)) throw new ErrorNegocio('El costo no puede ser negativo.');
+    if (f.precioVenta !== null && !(f.precioVenta >= 0)) throw new ErrorNegocio('El precio no puede ser negativo.');
+    if (!(f.stockMinimo >= 0)) throw new ErrorNegocio('El mínimo no puede ser negativo.');
+  }
+  const motivo = nota.trim() || 'Carga de inventario';
+  return db.transaction(async (tx) => {
+    const [p] = await tx.select({ nombre: productos.nombre, controlaStock: productos.controlaStock }).from(productos).where(eq(productos.id, productoId));
+    if (!p) throw new ErrorNegocio('El producto no existe.');
+    let cambios = 0;
+    for (const f of filas) {
+      if (!(await puedeVerAlmacen(u, f.almacenId))) throw new ErrorNegocio('No puedes cambiar ese almacén.');
+      await tx
+        .insert(existencias)
+        .values({ almacenId: f.almacenId, productoId })
+        .onConflictDoNothing({ target: [existencias.almacenId, existencias.productoId] });
+      const [ex] = await tx
+        .select({ cantidad: existencias.cantidad, costo: existencias.costoPromedio, precio: existencias.precioVenta, minimo: existencias.stockMinimo })
+        .from(existencias)
+        .where(and(eq(existencias.almacenId, f.almacenId), eq(existencias.productoId, productoId)))
+        .for('update');
+      const costo = Math.round(f.costo * 100) / 100;
+      const delta = Math.round((f.cantidad - ex.cantidad) * 1000) / 1000;
+      const cambiaCosto = Math.abs(costo - ex.costo) >= 0.01;
+      const cambiaConfig = (f.precioVenta ?? null) !== (ex.precio ?? null) || f.stockMinimo !== ex.minimo;
+      if (!delta && !cambiaCosto && !cambiaConfig) continue;
+      cambios++;
+
+      if (delta) {
+        await moverInventario(tx, {
+          almacenId: f.almacenId,
+          productoId,
+          delta,
+          tipo: 'AJUSTE',
+          costoUnit: delta > 0 ? costo : undefined,
+          usuarioId: u.id,
+          permitirNegativo: true,
+          nota: motivo,
+        });
+      } else if (cambiaCosto) {
+        // Solo cambió el costo: renglón informativo en el kardex (cantidad 0).
+        await tx.insert(schema.movimientos).values({
+          almacenId: f.almacenId,
+          productoId,
+          tipo: 'AJUSTE',
+          cantidad: 0,
+          costoUnit: costo,
+          saldo: ex.cantidad,
+          nota: `${motivo} · costo ${ex.costo} → ${costo}`,
+          usuarioId: u.id,
+        });
+      }
+      // El costo que escribió el administrador es el que queda.
+      await tx
+        .update(existencias)
+        .set({ costoPromedio: costo, precioVenta: f.precioVenta, stockMinimo: f.stockMinimo })
+        .where(and(eq(existencias.almacenId, f.almacenId), eq(existencias.productoId, productoId)));
+    }
+    return { cambios };
+  });
+}

@@ -1,9 +1,10 @@
 import Link from 'next/link';
+import { Plus } from 'lucide-react';
 import { and, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { cant, pesos } from '@/lib/formato';
 import { puede } from '@/lib/permisos';
-import { almacenesPermitidos, filtroAlmacenes, listaAlmacenes, requerirUsuario } from '@/lib/usuario';
+import { almacenesPermitidos, filtroAlmacenes, listaAlmacenes, requerirPermiso } from '@/lib/usuario';
 import { Encabezado, Kpi, Vacio } from '@/components/ui';
 
 export const metadata = { title: 'Existencias' };
@@ -11,7 +12,7 @@ export const metadata = { title: 'Existencias' };
 type Busqueda = { almacen?: string; q?: string; filtro?: string };
 
 export default async function InventarioPage({ searchParams }: { searchParams: Promise<Busqueda> }) {
-  const u = await requerirUsuario();
+  const u = await requerirPermiso('verInventario');
   const sp = await searchParams;
   const verCostos = puede(u.rol, 'verCostos');
   const { existencias: e, productos: p } = schema;
@@ -53,7 +54,7 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
   return (
     <>
       <Encabezado titulo="Existencias" sub={nombreAlmacen}>
-        {puede(u.rol, 'entradas') && <Link href="/entradas/nueva" className="btn-primario">+ Entrada de mercancía</Link>}
+        {puede(u.rol, 'entradas') && <Link href="/entradas/nueva" className="btn-primario"><Plus /> Entrada de mercancía</Link>}
       </Encabezado>
 
       <div className={`mb-5 grid gap-4 ${verCostos ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
@@ -103,7 +104,7 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
                   <td className="font-mono text-xs text-slate-500">{f.codigo}</td>
                   <td>
                     {almacenId ? (
-                      <Link href={`/inventario/${f.id}?almacen=${almacenId}`} className="text-marca-600 hover:underline">{f.nombre}</Link>
+                      <Link href={`/inventario/${f.id}?almacen=${almacenId}`} className="enlace">{f.nombre}</Link>
                     ) : (
                       f.nombre
                     )}

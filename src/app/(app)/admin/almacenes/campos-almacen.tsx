@@ -2,7 +2,7 @@ type A = { id?: number; nombre?: string; regionId?: number; nit?: string; direcc
 
 export function CamposAlmacen({ a, regiones }: { a?: A; regiones: { id: number; nombre: string }[] }) {
   return (
-    <div className="mb-4 grid gap-3 sm:grid-cols-4">
+    <div className="mb-6 grid gap-x-4 gap-y-5 sm:grid-cols-4">
       {a?.id && <input type="hidden" name="id" value={a.id} />}
       <div className="sm:col-span-2"><label className="etiqueta">Nombre</label><input name="nombre" className="input" defaultValue={a?.nombre} required /></div>
       <div>

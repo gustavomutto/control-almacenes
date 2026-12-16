@@ -1,60 +1,68 @@
 import Link from 'next/link';
 import { and, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { Package, Plus, Search } from 'lucide-react';
 import { db, schema } from '@/db';
-import { pesos } from '@/lib/formato';
+import { cant, pesos } from '@/lib/formato';
 import { requerirPermiso } from '@/lib/usuario';
-import { Aviso, Encabezado, Vacio } from '@/components/ui';
-import { FormProducto } from './formulario';
+import { Encabezado, Etiqueta, Vacio } from '@/components/ui';
 
 export const metadata = { title: 'Catálogo' };
 
-export default async function ProductosPage({ searchParams }: { searchParams: Promise<{ q?: string; inactivos?: string; creado?: string }> }) {
+export default async function ProductosPage({ searchParams }: { searchParams: Promise<{ q?: string; inactivos?: string }> }) {
   await requerirPermiso('catalogo');
   const sp = await searchParams;
-  const { productos: p, existencias: e } = schema;
+  const { productos: p } = schema;
   const conds: (SQL | undefined)[] = [sp.inactivos ? undefined : eq(p.activo, true)];
   if (sp.q?.trim()) conds.push(or(ilike(p.nombre, `%${sp.q.trim()}%`), ilike(p.codigo, `%${sp.q.trim()}%`), ilike(p.categoria, `%${sp.q.trim()}%`)));
   const filas = await db
     .select({
       id: p.id, codigo: p.codigo, nombre: p.nombre, unidad: p.unidad, categoria: p.categoria, precio: p.precioVenta, iva: p.ivaPct, activo: p.activo, controlaStock: p.controlaStock,
-      existencias: sql<number>`COALESCE((SELECT SUM(${e.cantidad}) FROM ${e} WHERE ${e.productoId} = ${p.id}), 0)::float`,
+      existencias: sql<number>`COALESCE((SELECT SUM(x.cantidad) FROM existencias x WHERE x.producto_id = "productos"."id"), 0)::float`,
+      valor: sql<number>`COALESCE((SELECT SUM(GREATEST(x.cantidad, 0) * x.costo_promedio) FROM existencias x WHERE x.producto_id = "productos"."id"), 0)::float`,
+      almacenes: sql<number>`(SELECT COUNT(*) FROM existencias x WHERE x.producto_id = "productos"."id" AND x.cantidad > 0)::int`,
     })
     .from(p)
     .where(and(...conds))
     .orderBy(p.nombre)
     .limit(500);
+  const totalValor = filas.reduce((s, f) => s + f.valor, 0);
+
   return (
     <>
-      <Encabezado titulo="Catálogo de productos" sub="Un solo catálogo para todos los almacenes; cada almacén tiene sus existencias y costo." />
-      {sp.creado && <div className="mb-4"><Aviso tipo="ok">Producto creado. Para que tenga existencias registra una entrada de mercancía.</Aviso></div>}
-      <details className="tarjeta mb-5 p-4" open={!filas.length}>
-        <summary className="cursor-pointer font-medium">+ Nuevo producto</summary>
-        <div className="mt-4"><FormProducto /></div>
-      </details>
-      <div className="tarjeta">
-        <form className="flex items-end gap-2 border-b border-slate-200 p-3">
-          <input name="q" defaultValue={sp.q} className="input max-w-xs" placeholder="Buscar nombre, código o categoría" />
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="inactivos" defaultChecked={!!sp.inactivos} /> Ver inactivos</label>
+      <Encabezado titulo="Catálogo de productos" sub="Inventario unificado: un solo catálogo; cada almacén con su cantidad y costo.">
+        <Link href="/productos/nuevo" className="btn-primario"><Plus /> Nuevo producto</Link>
+      </Encabezado>
+      <div className="tarjeta overflow-hidden">
+        <form className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3">
+          <div className="relative w-full max-w-sm">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+            <input name="q" defaultValue={sp.q} className="input pl-9" placeholder="Buscar por nombre, código o categoría" />
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="inactivos" defaultChecked={!!sp.inactivos} className="size-4 accent-marca-600" /> Ver inactivos</label>
           <button className="btn">Buscar</button>
+          <span className="ml-auto text-sm text-slate-500">{filas.length} productos · {pesos(totalValor)} a costo</span>
         </form>
         <div className="overflow-x-auto">
           <table className="tabla">
-            <thead><tr><th>Código</th><th>Nombre</th><th>Categoría</th><th>Unidad</th><th className="num">Precio</th><th className="num">IVA</th><th className="num">Existencias (todos)</th></tr></thead>
+            <thead><tr><th>Producto</th><th>Categoría</th><th className="num">Precio (sin IVA)</th><th className="num">IVA</th><th className="num">Existencias</th><th className="num">En almacenes</th><th className="num">Valor a costo</th></tr></thead>
             <tbody>
               {filas.map((f) => (
-                <tr key={f.id} className={`hover:bg-slate-50 ${f.activo ? '' : 'text-slate-400 line-through'}`}>
-                  <td className="font-mono text-xs">{f.codigo}</td>
-                  <td><Link href={`/productos/${f.id}`} className="text-marca-600 hover:underline">{f.nombre}</Link></td>
-                  <td className="text-slate-500">{f.categoria}</td>
-                  <td>{f.unidad}</td>
-                  <td className="num">{pesos(f.precio)}</td>
-                  <td className="num">{f.iva}%</td>
-                  <td className="num">{f.controlaStock ? f.existencias.toLocaleString('es-CO') : <span className="text-xs text-slate-400">servicio</span>}</td>
+                <tr key={f.id} className={f.activo ? '' : 'opacity-50'}>
+                  <td>
+                    <Link href={`/productos/${f.id}`} className="font-medium text-slate-900 hover:text-marca-600">{f.nombre}</Link>
+                    <div className="font-mono text-xs text-slate-500">{f.codigo} · {f.unidad}</div>
+                  </td>
+                  <td>{f.categoria ? <Etiqueta>{f.categoria}</Etiqueta> : <span className="text-slate-400">—</span>}</td>
+                  <td className="num font-medium text-slate-900">{pesos(f.precio)}</td>
+                  <td className="num">{f.iva} %</td>
+                  <td className="num">{f.controlaStock ? cant(f.existencias) : <span className="text-xs text-slate-400">Servicio</span>}</td>
+                  <td className="num">{f.controlaStock ? f.almacenes : '—'}</td>
+                  <td className="num">{f.controlaStock ? pesos(f.valor) : '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {!filas.length && <Vacio>No hay productos.</Vacio>}
+          {!filas.length && <Vacio icono={Package} accion={<Link href="/productos/nuevo" className="btn-primario"><Plus /> Crear el primero</Link>}>No hay productos.</Vacio>}
         </div>
       </div>
     </>

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Plus } from 'lucide-react';
 import { and, desc, eq, type SQL } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { entreFechas, rango } from '@/lib/fechas-filtro';
@@ -26,7 +27,7 @@ export default async function EntradasPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <Encabezado titulo="Entradas de mercancía" sub={`Del ${desde} al ${base.hasta}`}>
-        <Link href="/entradas/nueva" className="btn-primario">+ Nueva entrada</Link>
+        <Link href="/entradas/nueva" className="btn-primario"><Plus /> Nueva entrada</Link>
       </Encabezado>
       <div className="tarjeta">
         <form className="flex items-end gap-2 border-b border-slate-200 p-3">
@@ -39,7 +40,7 @@ export default async function EntradasPage({ searchParams }: { searchParams: Pro
           <tbody>
             {filas.map(({ e, almacen, usuario }) => (
               <tr key={e.id} className="hover:bg-slate-50">
-                <td><Link href={`/entradas/${e.id}`} className="font-medium text-marca-600 hover:underline">ENT-{e.numero}</Link></td>
+                <td><Link href={`/entradas/${e.id}`} className="font-medium enlace">ENT-{e.numero}</Link></td>
                 <td>{fechaHora(e.creadoEn)}</td>
                 <td>{almacen}</td>
                 <td>{e.proveedor}</td>

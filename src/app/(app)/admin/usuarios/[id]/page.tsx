@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
@@ -19,8 +18,8 @@ export default async function EditarUsuario({ params }: { params: Promise<{ id: 
   const { claveHash: _c, ...u } = x;
   return (
     <>
-      <Encabezado titulo={u.nombre} sub={u.usuario}><Link href="/admin/usuarios" className="btn">← Usuarios</Link></Encabezado>
-      <div className="tarjeta max-w-3xl p-4">
+      <Encabezado volver={{ href: '/admin/usuarios', texto: 'Usuarios' }} titulo={u.nombre} sub={<span className="font-mono">{u.usuario}</span>} />
+      <div className="tarjeta max-w-3xl p-6">
         <FormAccion accion={guardarUsuario} boton="Guardar cambios">
           <CamposUsuario u={u} regiones={regs} almacenes={alms} />
         </FormAccion>

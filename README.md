@@ -17,19 +17,27 @@ Región (Santa Marta, Valledupar…)
 
 ## Roles
 
-| | Administrador | Contador | Cajero |
-|---|:-:|:-:|:-:|
-| Alcance | Todo | Todo, o solo su región | Solo su almacén |
-| Abrir caja y facturar | ✓ (cualquier caja) | | ✓ |
-| Cotizar y convertir cotización en factura | ✓ | | ✓ |
-| Ver facturas y cotizaciones | ✓ | ✓ | ✓ (su almacén) |
-| Ver existencias | ✓ | ✓ | ✓ (sin costos) |
-| **Ver precio de costo, valor del inventario y utilidad** | ✓ | ✓ | **Nunca** |
-| Entradas de mercancía (fijan el costo) y ajustes | ✓ | ✓ | |
-| Anular facturas | ✓ | ✓ | |
-| Reportes y cierres de caja de todos | ✓ | ✓ | |
-| Catálogo de productos | ✓ | | |
-| Regiones, almacenes, cajas y usuarios | ✓ | | |
+| | Administrador | Administrador de ventas (admin2) | Contador | Cajero |
+|---|:-:|:-:|:-:|:-:|
+| Alcance | Todo | Todo | Todo, o solo su región | Solo su almacén |
+| Crear regiones, almacenes, cajas y usuarios (y asignarlos) | ✓ | | | |
+| Catálogo unificado y cantidades/costo por almacén, entradas y ajustes | ✓ | | | |
+| **Ventas: cuánto se ha vendido hoy (o en un rango) por almacén, caja y forma de pago** | ✓ | ✓ | ✓ | |
+| Cierres de caja de todos (contado y diferencias) | ✓ | ✓ | ✓ | |
+| Ver facturas | ✓ | ✓ (sin costos) | ✓ | ✓ (su almacén) |
+| Ver cotizaciones | ✓ | | ✓ | ✓ (su almacén) |
+| Ver existencias | ✓ | | ✓ | ✓ (sin costos) |
+| **Ver precio de costo, valor del inventario y utilidad** | ✓ | **Nunca** | ✓ | **Nunca** |
+| Anular facturas | ✓ | | ✓ | |
+| Reportes de utilidad e inventario valorizado | ✓ | | ✓ | |
+| Abrir caja y facturar | | | | ✓ |
+| Cotizar y convertir cotización en factura | | | | ✓ |
+
+El administrador **no factura ni cotiza**: organiza la estructura y el inventario. El
+administrador de ventas («admin2») solo ve dinero: entra directo a la pantalla **Ventas**, igual
+a la pantalla «Cajas» del sistema anterior (atajos Hoy / Ayer / Semana / Mes, filtro por región,
+tarjetas por región, tabla almacén → caja con efectivo, tarjeta, transferencia, contado y
+diferencia, y descarga para Excel). Se actualiza sola cada minuto cuando el rango incluye hoy.
 
 Las reglas viven en un solo archivo: `src/lib/permisos.ts`. Cada página y cada acción del servidor
 las verifica; el menú solo esconde lo que no aplica. Al cajero el servidor **ni siquiera le
@@ -48,12 +56,15 @@ envía** las columnas de costo.
   ticket de 80 mm. Lo que está en pantalla se guarda en el equipo si se va la luz.
 - **Cotizaciones**: ver [docs/COTIZACIONES.md](docs/COTIZACIONES.md) — ciclo de vida, conversión a
   factura e indicadores.
-- **Inventario por almacén** con **costo promedio ponderado**, kardex de cada producto (cada
-  movimiento con su saldo), ajustes por conteo físico, stock mínimo y precio especial por almacén.
+- **Inventario unificado**: el administrador crea cada producto una sola vez y, en su ficha, llena
+  una grilla con la **cantidad, costo, precio especial y mínimo de cada almacén**. Cada cambio queda
+  en el kardex como ajuste con su motivo. Costo promedio ponderado por almacén en las entradas.
 - **Entradas de mercancía** (compras) que actualizan existencias y costo.
 - **Anulación** de facturas con motivo: devuelve la mercancía al mismo costo con que salió.
-- **Panel del administrador**: ventas de hoy y del mes, utilidad y margen, **inventario a precio
-  de costo** por región y almacén, cotizaciones por cerrar y ventas de los últimos 30 días.
+- **Panel del administrador**: vendido hoy, **inventario a precio de costo** por región y
+  almacén, utilidad del mes, productos bajo el mínimo, conteo de regiones/almacenes/usuarios/
+  productos con accesos directos y ventas de los últimos 30 días.
+- **Ventas** (admin, admin2 y contador): ver la sección de roles.
 - **Reportes** por rango de fechas: ventas, costo, utilidad y margen por región/almacén,
   inventario valorizado, conversión de cotizaciones, productos más vendidos.
 - **Cierres de caja** de todos los almacenes con sus diferencias.
@@ -98,9 +109,10 @@ SEED_DEMO=true npm run db:seed   # opcional: regiones, almacenes, cajeros y prod
 npm run dev
 ```
 
-Usuarios de prueba (con `SEED_DEMO=true`, clave `Demo123*`): `contador`, `contador.vup` (solo
+Usuarios de prueba (con `SEED_DEMO=true`, clave `Demo123*`): `ventas` (administrador de ventas), `contador`, `contador.vup` (solo
 Valledupar), `cajero.smc`, `cajero.smr`, `cajero.vup`. El administrador es `ADMIN_USUARIO` /
-`ADMIN_CLAVE` (por defecto `admin` / `Admin123*` — **cámbiala**).
+`ADMIN_CLAVE` (por defecto `admin` / `Admin123*` — **cámbiala**). Si defines `ADMIN2_CLAVE`, el
+seed crea también el administrador de ventas `ADMIN2_USUARIO` (por defecto `admin2`).
 
 Si cambias `src/db/schema.ts`: `npm run db:generate` crea la migración nueva en `drizzle/`.
 Pruebas: `npm test`. Revisión de tipos: `npm run lint`.
@@ -113,6 +125,7 @@ Pruebas: `npm test`. Revisión de tipos: `npm run lint`.
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (variable de referencia)
    - `AUTH_SECRET` = un texto largo al azar (`openssl rand -base64 32`)
    - `ADMIN_USUARIO` y `ADMIN_CLAVE` = el primer administrador
+   - `ADMIN2_USUARIO` y `ADMIN2_CLAVE` = el administrador de ventas (opcional)
    - `TZ` = `America/Bogota`
 4. **Settings → Networking → Generate Domain** para tener la URL pública.
 

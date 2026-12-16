@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ChevronLeft } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
@@ -20,7 +21,7 @@ export default async function EntradaDetalle({ params }: { params: Promise<{ id:
   return (
     <>
       <Encabezado titulo={`Entrada ENT-${e.numero}`} sub={`${almacen?.nombre} · ${fechaHora(e.creadoEn)}${e.proveedor ? ' · ' + e.proveedor : ''}${e.documentoProveedor ? ' · Doc. ' + e.documentoProveedor : ''}`}>
-        <Link href="/entradas" className="btn">← Entradas</Link>
+        <Link href="/entradas" className="btn"><ChevronLeft /> Entradas</Link>
       </Encabezado>
       <div className="tarjeta overflow-x-auto">
         <table className="tabla">

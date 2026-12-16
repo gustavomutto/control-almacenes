@@ -6,14 +6,14 @@ import { estadoVisible } from '@/lib/cotizaciones';
 import { turnoAbierto } from '@/lib/facturas';
 import { fecha, fechaHora, numeroCotizacion } from '@/lib/formato';
 import { puede } from '@/lib/permisos';
-import { puedeVerAlmacen, requerirUsuario } from '@/lib/usuario';
+import { puedeVerAlmacen, requerirPermiso } from '@/lib/usuario';
 import { DocumentoVista } from '@/components/documento-vista';
 import { FormAnular } from '@/components/form-anular';
 import { Aviso, Encabezado, Estado } from '@/components/ui';
 import { accionAnularCotizacion } from './actions';
 
 export default async function CotizacionDetalle({ params }: { params: Promise<{ id: string }> }) {
-  const u = await requerirUsuario();
+  const u = await requerirPermiso('verCotizaciones');
   const { id } = await params;
   const { cotizaciones, cotizacionItems, clientes, almacenes, usuarios, facturas } = schema;
   const [c] = await db

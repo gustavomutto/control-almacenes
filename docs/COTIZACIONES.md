@@ -43,7 +43,7 @@ por eso, al convertirla en factura, el sistema vuelve a revisar existencias.
 
 ## Paso a paso en el sistema
 
-1. **Cotizar** (cajero o administrador): se buscan productos igual que al facturar, se ajustan
+1. **Cotizar** (solo el cajero, en su almacén): se buscan productos igual que al facturar, se ajustan
    cantidades, precios y descuentos por línea, se escoge o crea el cliente y cuántos días vale
    (por defecto, lo que diga el almacén: 15). Se guarda con su número y se imprime.
 2. **Seguimiento**: en «Cotizaciones» las pestañas *Vigentes / Vencidas / Facturadas / Anuladas*

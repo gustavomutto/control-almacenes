@@ -1,14 +1,14 @@
 import Link from 'next/link';
 import { desc, ilike, or } from 'drizzle-orm';
 import { db, schema } from '@/db';
-import { requerirUsuario } from '@/lib/usuario';
+import { requerirPermiso } from '@/lib/usuario';
 import { Encabezado, Vacio } from '@/components/ui';
 import { NuevoCliente } from './nuevo';
 
 export const metadata = { title: 'Clientes' };
 
 export default async function ClientesPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  await requerirUsuario();
+  await requerirPermiso('clientes');
   const { q } = await searchParams;
   const c = schema.clientes;
   const filas = await db
@@ -20,8 +20,8 @@ export default async function ClientesPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <Encabezado titulo="Clientes" sub="Los clientes son compartidos por todos los almacenes." />
-      <details className="tarjeta mb-5 p-4">
-        <summary className="cursor-pointer font-medium">+ Nuevo cliente</summary>
+      <details className="desplegable tarjeta mb-5 p-4">
+        <summary>Nuevo cliente</summary>
         <div className="mt-4"><NuevoCliente /></div>
       </details>
       <div className="tarjeta">
@@ -35,7 +35,7 @@ export default async function ClientesPage({ searchParams }: { searchParams: Pro
             {filas.map((x) => (
               <tr key={x.id} className="hover:bg-slate-50">
                 <td className="whitespace-nowrap">{x.tipoDocumento} {x.documento}</td>
-                <td><Link href={`/clientes/${x.id}`} className="text-marca-600 hover:underline">{x.nombre}</Link></td>
+                <td><Link href={`/clientes/${x.id}`} className="enlace">{x.nombre}</Link></td>
                 <td>{x.telefono}</td>
                 <td>{x.email}</td>
               </tr>

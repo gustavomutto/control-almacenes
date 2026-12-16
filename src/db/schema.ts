@@ -33,7 +33,8 @@ const cantidad = (nombre: string) => numeric(nombre, { precision: 14, scale: 3, 
 const porcentaje = (nombre: string) => numeric(nombre, { precision: 5, scale: 2, mode: 'number' });
 const creado = () => timestamp('creado_en', { withTimezone: true }).notNull().defaultNow();
 
-export const rolEnum = pgEnum('rol', ['ADMIN', 'CONTADOR', 'CAJERO']);
+// VENTAS = «administrador de ventas» (admin2): solo ve el dinero que entra, sin costos.
+export const rolEnum = pgEnum('rol', ['ADMIN', 'CONTADOR', 'CAJERO', 'VENTAS']);
 export const estadoCotizacionEnum = pgEnum('estado_cotizacion', ['PENDIENTE', 'FACTURADA', 'ANULADA']);
 export const estadoFacturaEnum = pgEnum('estado_factura', ['EMITIDA', 'ANULADA']);
 export const metodoPagoEnum = pgEnum('metodo_pago', ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA']);

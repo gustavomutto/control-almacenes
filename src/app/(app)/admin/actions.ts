@@ -86,7 +86,7 @@ const usuarioSchema = z
   .object({
     nombre: z.string().trim().min(2, 'Escribe el nombre').max(100),
     usuario: z.string().trim().toLowerCase().min(3, 'El usuario debe tener al menos 3 letras').max(50).regex(/^[a-z0-9._-]+$/, 'El usuario solo lleva letras, números, punto o guion'),
-    rol: z.enum(['ADMIN', 'CONTADOR', 'CAJERO']),
+    rol: z.enum(['ADMIN', 'CONTADOR', 'CAJERO', 'VENTAS']),
     regionId: z.coerce.number().int().optional().transform((v) => v || null),
     almacenId: z.coerce.number().int().optional().transform((v) => v || null),
     clave: z.string().max(100).default(''),

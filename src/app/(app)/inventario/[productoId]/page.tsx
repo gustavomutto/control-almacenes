@@ -1,17 +1,18 @@
 import Link from 'next/link';
+import { ChevronLeft } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { and, desc, eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { cant, fechaHora, pesos } from '@/lib/formato';
 import { puede } from '@/lib/permisos';
-import { puedeVerAlmacen, requerirUsuario } from '@/lib/usuario';
+import { puedeVerAlmacen, requerirPermiso } from '@/lib/usuario';
 import { Encabezado, Kpi, Vacio } from '@/components/ui';
 import { FormAjuste, FormConfig } from './formularios';
 
 const TIPO: Record<string, string> = { ENTRADA: 'Entrada', VENTA: 'Venta', ANULACION_VENTA: 'Anulación de venta', AJUSTE: 'Ajuste' };
 
 export default async function Kardex({ params, searchParams }: { params: Promise<{ productoId: string }>; searchParams: Promise<{ almacen?: string }> }) {
-  const u = await requerirUsuario();
+  const u = await requerirPermiso('verInventario');
   const { productoId } = await params;
   const sp = await searchParams;
   const almacenId = u.rol === 'CAJERO' ? u.almacenId! : Number(sp.almacen);
@@ -34,7 +35,7 @@ export default async function Kardex({ params, searchParams }: { params: Promise
   return (
     <>
       <Encabezado titulo={prod.nombre} sub={`${prod.codigo} · ${almacen?.nombre}`}>
-        <Link href={`/inventario?almacen=${almacenId}`} className="btn">← Existencias</Link>
+        <Link href={`/inventario?almacen=${almacenId}`} className="btn"><ChevronLeft /> Existencias</Link>
       </Encabezado>
       <div className={`mb-5 grid gap-4 ${verCostos ? 'sm:grid-cols-4' : 'sm:grid-cols-2'}`}>
         <Kpi titulo="Existencias" valor={`${cant(ex?.cantidad)} ${prod.unidad}`} />

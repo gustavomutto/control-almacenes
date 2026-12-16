@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ArrowLeftRight, Banknote, CreditCard, ScanBarcode, TrendingUp } from 'lucide-react';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { resumenTurno } from '@/lib/caja';
@@ -39,26 +40,26 @@ export default async function CajaPage() {
   return (
     <>
       <Encabezado titulo={`${turno.almacenNombre} · ${turno.cajaNombre}`} sub={`Abierta desde ${fechaHora(turno.abiertoEn)}`}>
-        <Link href="/facturar" className="btn-primario">Ir a facturar</Link>
+        <Link href="/facturar" className="btn-primario"><ScanBarcode /> Ir a facturar</Link>
       </Encabezado>
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi titulo="Vendido en el turno" valor={pesos(r.total)} nota={`${r.emitidas} facturas${r.anuladas ? ` · ${r.anuladas} anuladas` : ''}`} />
-        <Kpi titulo="Efectivo" valor={pesos(r.porMetodo.EFECTIVO)} />
-        <Kpi titulo="Tarjeta" valor={pesos(r.porMetodo.TARJETA)} />
-        <Kpi titulo="Transferencia" valor={pesos(r.porMetodo.TRANSFERENCIA)} />
+        <Kpi destacado icono={TrendingUp} titulo="Vendido en el turno" valor={pesos(r.total)} nota={`${r.emitidas} facturas${r.anuladas ? ` · ${r.anuladas} anuladas` : ''}`} />
+        <Kpi titulo="Efectivo" icono={Banknote} tono="bien" valor={pesos(r.porMetodo.EFECTIVO)} />
+        <Kpi titulo="Tarjeta" icono={CreditCard} tono="marca" valor={pesos(r.porMetodo.TARJETA)} />
+        <Kpi titulo="Transferencia" icono={ArrowLeftRight} tono="marca" valor={pesos(r.porMetodo.TRANSFERENCIA)} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="tarjeta p-5">
-          <h2 className="mb-3 font-semibold">Cuánto debe haber en el cajón</h2>
-          <dl className="space-y-1 text-sm">
+          <h2 className="mb-4 text-sm font-semibold text-slate-900">Cuánto debe haber en el cajón</h2>
+          <dl className="space-y-2 text-sm text-slate-600">
             <div className="flex justify-between"><dt>Base inicial</dt><dd className="tabular-nums">{pesos(turno.baseInicial)}</dd></div>
             <div className="flex justify-between"><dt>+ Ventas en efectivo</dt><dd className="tabular-nums">{pesos(r.porMetodo.EFECTIVO)}</dd></div>
-            <div className="flex justify-between border-t pt-1 font-semibold"><dt>= Efectivo esperado</dt><dd className="tabular-nums">{pesos(esperado)}</dd></div>
+            <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold text-slate-900"><dt>= Efectivo esperado</dt><dd className="tabular-nums">{pesos(esperado)}</dd></div>
           </dl>
           <p className="mt-3 text-xs text-slate-500">La tarjeta y la transferencia no están en el cajón: ya entraron al banco.</p>
         </div>
         <div className="tarjeta p-5">
-          <h2 className="mb-3 font-semibold">Cerrar caja</h2>
+          <h2 className="mb-4 text-sm font-semibold text-slate-900">Cerrar caja</h2>
           <FormCerrar turnoId={turno.id} />
         </div>
       </div>

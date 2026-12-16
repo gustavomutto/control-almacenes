@@ -2,18 +2,19 @@
 
 import { useState } from 'react';
 
-type U = { id?: number; nombre?: string; usuario?: string; rol?: 'ADMIN' | 'CONTADOR' | 'CAJERO'; regionId?: number | null; almacenId?: number | null; activo?: boolean };
+type U = { id?: number; nombre?: string; usuario?: string; rol?: 'ADMIN' | 'CONTADOR' | 'CAJERO' | 'VENTAS'; regionId?: number | null; almacenId?: number | null; activo?: boolean };
 
 const AYUDA = {
-  ADMIN: 'Ve y administra todo: regiones, almacenes, usuarios, catálogo, costos y reportes. Puede facturar en cualquier caja.',
-  CONTADOR: 'Ve ventas, costos, inventario valorizado y reportes; registra entradas de mercancía y anula facturas. No factura.',
+  ADMIN: 'Crea regiones, almacenes, cajas y usuarios, y maneja el inventario unificado (catálogo, cantidades y costos por almacén). No factura ni cotiza.',
+  VENTAS: 'Solo dinero: cuánto se ha vendido hoy (o en cualquier rango) en todos los almacenes, por caja y por forma de pago. No ve costos ni inventario y no modifica nada.',
+  CONTADOR: 'Ve ventas, costos, inventario valorizado y reportes, y anula facturas. No factura ni cotiza.',
   CAJERO: 'Trabaja en un solo almacén: abre su caja, factura y cotiza. Nunca ve precios de costo ni utilidad.',
 };
 
 export function CamposUsuario({ u, regiones, almacenes, almacenInicial }: { u?: U; regiones: { id: number; nombre: string }[]; almacenes: { id: number; nombre: string; region: string }[]; almacenInicial?: number }) {
   const [rol, setRol] = useState<keyof typeof AYUDA>(u?.rol ?? 'CAJERO');
   return (
-    <div className="mb-4 grid gap-3 sm:grid-cols-2">
+    <div className="mb-6 grid gap-x-4 gap-y-5 sm:grid-cols-2">
       {u?.id && <input type="hidden" name="id" value={u.id} />}
       <div><label className="etiqueta">Nombre completo</label><input name="nombre" className="input" defaultValue={u?.nombre} required /></div>
       <div><label className="etiqueta">Usuario (para entrar)</label><input name="usuario" className="input" defaultValue={u?.usuario} required autoComplete="off" /></div>
@@ -22,6 +23,7 @@ export function CamposUsuario({ u, regiones, almacenes, almacenInicial }: { u?: 
         <select name="rol" className="input" value={rol} onChange={(e) => setRol(e.target.value as keyof typeof AYUDA)}>
           <option value="CAJERO">Cajero</option>
           <option value="CONTADOR">Contador</option>
+          <option value="VENTAS">Administrador de ventas</option>
           <option value="ADMIN">Administrador</option>
         </select>
       </div>

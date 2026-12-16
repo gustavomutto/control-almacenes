@@ -41,7 +41,7 @@ export default async function Reportes({ searchParams }: { searchParams: Promise
       </div>
 
       <section className="tarjeta mb-5 overflow-x-auto">
-        <h2 className="border-b px-4 py-3 font-semibold">Ventas y utilidad por región y almacén</h2>
+        <div className="tarjeta-cabeza"><h2 className="tarjeta-titulo">Ventas y utilidad por región y almacén</h2></div>
         <table className="tabla">
           <thead><tr><th>Región / almacén</th><th className="num">Facturas</th><th className="num">Ventas</th><th className="num">Sin IVA</th><th className="num">Costo</th><th className="num">Utilidad</th><th className="num">Margen</th></tr></thead>
           {regiones.map((r) => {
@@ -61,7 +61,7 @@ export default async function Reportes({ searchParams }: { searchParams: Promise
 
       <div className="grid gap-5 xl:grid-cols-2">
         <section className="tarjeta overflow-x-auto">
-          <h2 className="border-b px-4 py-3 font-semibold">Inventario valorizado (hoy)</h2>
+          <div className="tarjeta-cabeza"><h2 className="tarjeta-titulo">Inventario valorizado (hoy)</h2></div>
           <table className="tabla">
             <thead><tr><th>Almacén</th><th className="num">A costo</th><th className="num">A precio de venta</th><th className="num">Bajo mínimo</th></tr></thead>
             <tbody>
@@ -74,7 +74,7 @@ export default async function Reportes({ searchParams }: { searchParams: Promise
         </section>
 
         <section className="tarjeta overflow-x-auto">
-          <h2 className="border-b px-4 py-3 font-semibold">Cotizaciones: ¿cuántas se vuelven venta?</h2>
+          <div className="tarjeta-cabeza"><h2 className="tarjeta-titulo">Cotizaciones: ¿cuántas se vuelven venta?</h2></div>
           <table className="tabla">
             <thead><tr><th>Almacén</th><th className="num">Hechas</th><th className="num">Facturadas</th><th className="num">Vigentes</th><th className="num">Vencidas</th><th className="num">Conversión</th></tr></thead>
             <tbody>
@@ -91,7 +91,7 @@ export default async function Reportes({ searchParams }: { searchParams: Promise
       </div>
 
       <section className="tarjeta mt-5 overflow-x-auto">
-        <h2 className="border-b px-4 py-3 font-semibold">Productos más vendidos</h2>
+        <div className="tarjeta-cabeza"><h2 className="tarjeta-titulo">Productos más vendidos</h2></div>
         <table className="tabla">
           <thead><tr><th>Código</th><th>Producto</th><th className="num">Cantidad</th><th className="num">Venta sin IVA</th><th className="num">Costo</th><th className="num">Utilidad</th><th className="num">Margen</th></tr></thead>
           <tbody>

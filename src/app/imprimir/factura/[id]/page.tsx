@@ -2,13 +2,13 @@ import { notFound } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { fechaHora } from '@/lib/formato';
-import { puedeVerAlmacen, requerirUsuario } from '@/lib/usuario';
+import { puedeVerAlmacen, requerirPermiso } from '@/lib/usuario';
 import { HojaImpresion } from '@/components/hoja-impresion';
 
 const METODO: Record<string, string> = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia' };
 
 export default async function ImprimirFactura({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ticket?: string }> }) {
-  const u = await requerirUsuario();
+  const u = await requerirPermiso('verDocumentos');
   const { id } = await params;
   const { ticket } = await searchParams;
   const f = await db.query.facturas.findFirst({ where: (x, { eq }) => eq(x.id, Number(id)) });
