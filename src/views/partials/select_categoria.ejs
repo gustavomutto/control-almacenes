@@ -1,7 +1,0 @@
-<%# Selector de categoría con opción de crear una nueva. Recibe: categorias, actual (id o ''). %>
-<select name="categoria" onchange="var n=this.parentNode.parentNode.querySelector('[name=categoria_nueva]'); if(n){n.hidden=this.value!=='nueva'}">
-  <option value="">— sin categoría —</option>
-  <% categorias.forEach(g => { %><option value="<%= g.id %>" <%= String(g.id) === String(actual || '') ? 'selected' : '' %>><%= g.nombre %></option><% }) %>
-  <option value="nueva">Nueva categoría…</option>
-</select>
-<input class="in" type="text" name="categoria_nueva" placeholder="Nombre de la categoría nueva" hidden style="margin-top:4px">
