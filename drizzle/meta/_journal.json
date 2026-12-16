@@ -15,6 +15,20 @@
       "when": 1797442718200,
       "tag": "0001_rol_ventas",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797446021614,
+      "tag": "0002_categorias_y_cierre_automatico",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797446026859,
+      "tag": "0003_quitar_categoria_texto",
+      "breakpoints": true
     }
   ]
 }

@@ -16,6 +16,8 @@ export default async function ProductoDetalle({ params, searchParams }: { params
   const p = await db.query.productos.findFirst({ where: (x, { eq }) => eq(x.id, Number(id)) });
   if (!p) notFound();
   const { existencias: e, almacenes: a, regiones: r } = schema;
+  const categorias = await db.select().from(schema.categorias).orderBy(schema.categorias.nombre);
+  const categoria = categorias.find((c) => c.id === p.categoriaId)?.nombre;
   const filas = await db
     .select({ almacenId: a.id, almacen: a.nombre, region: r.nombre, cantidad: e.cantidad, costo: e.costoPromedio, precio: e.precioVenta, minimo: e.stockMinimo })
     .from(a)
@@ -30,7 +32,7 @@ export default async function ProductoDetalle({ params, searchParams }: { params
       <Encabezado
         volver={{ href: '/productos', texto: 'Catálogo' }}
         titulo={p.nombre}
-        sub={<span className="inline-flex flex-wrap items-center gap-2"><span className="font-mono">{p.codigo}</span><Etiqueta>{p.unidad}</Etiqueta>{p.categoria && <Etiqueta>{p.categoria}</Etiqueta>}<Estado valor={p.activo ? 'ACTIVO' : 'INACTIVO'} /></span>}
+        sub={<span className="inline-flex flex-wrap items-center gap-2"><span className="font-mono">{p.codigo}</span><Etiqueta>{p.unidad}</Etiqueta>{categoria ? <Etiqueta tono="marca">{categoria}</Etiqueta> : <Etiqueta>Sin categoría</Etiqueta>}<Estado valor={p.activo ? 'ACTIVO' : 'INACTIVO'} /></span>}
       >
         <span className="text-sm text-slate-500">Precio general <span className="font-semibold text-slate-900 tabular-nums">{pesos(p.precioVenta)}</span> + IVA {p.ivaPct} %</span>
       </Encabezado>
@@ -54,7 +56,7 @@ export default async function ProductoDetalle({ params, searchParams }: { params
 
       <div className="tarjeta">
         <div className="tarjeta-cabeza"><div className="tarjeta-titulo">Datos del producto</div></div>
-        <div className="p-5"><FormProducto producto={p} /></div>
+        <div className="p-5"><FormProducto producto={p} categorias={categorias} /></div>
       </div>
     </>
   );

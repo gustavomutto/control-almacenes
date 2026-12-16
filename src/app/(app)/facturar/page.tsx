@@ -6,6 +6,7 @@ import { turnoAbierto } from '@/lib/facturas';
 import { estadoVisible } from '@/lib/cotizaciones';
 import { fecha, numeroCotizacion } from '@/lib/formato';
 import { requerirPermiso } from '@/lib/usuario';
+import { HORARIO_TEXTO, motivoFueraDeHorario } from '@/lib/horario';
 import { EditorDocumento, type LineaInicial } from '@/components/editor-documento';
 import { Aviso, Encabezado } from '@/components/ui';
 
@@ -14,13 +15,14 @@ export const metadata = { title: 'Facturar' };
 export default async function FacturarPage({ searchParams }: { searchParams: Promise<{ cotizacion?: string }> }) {
   const u = await requerirPermiso('facturar');
   const turno = await turnoAbierto(u.id);
-  if (!turno) {
+  const fuera = motivoFueraDeHorario();
+  if (!turno || fuera) {
     return (
       <>
-        <Encabezado titulo="Facturar" />
+        <Encabezado titulo="Facturar" sub={`Horario de facturación: ${HORARIO_TEXTO}`} />
         <div className="tarjeta max-w-md p-6">
-          <p className="mb-4 text-sm text-slate-600">Para facturar primero debes abrir tu caja.</p>
-          <Link href="/caja" className="btn-primario">Abrir caja</Link>
+          <p className="mb-4 text-sm text-slate-600">{fuera ?? 'Para facturar primero debes abrir tu caja.'}</p>
+          <Link href="/caja" className="btn-primario">{fuera ? 'Ver mi caja' : 'Abrir caja'}</Link>
         </div>
       </>
     );

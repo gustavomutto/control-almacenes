@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-export function NavLink({ href, icono, children }: { href: string; icono: React.ReactNode; children: React.ReactNode }) {
+export function NavLink({ href, icono, children, excluir = [] }: { href: string; icono: React.ReactNode; children: React.ReactNode; excluir?: string[] }) {
   const path = usePathname();
-  const activo = href === '/' ? path === '/' : path === href || path.startsWith(href + '/');
+  const activo = (href === '/' ? path === '/' : path === href || path.startsWith(href + '/')) && !excluir.some((x) => path.startsWith(x));
   return (
     <Link
       href={href}

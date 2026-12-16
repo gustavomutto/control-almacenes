@@ -6,6 +6,8 @@ import { db, schema } from '@/db';
 import { armarLineas, documentoSchema } from './documentos';
 import { tomarNumero } from './consecutivos';
 import { moverInventario } from './inventario';
+import { cerrarCajasVencidas } from './caja';
+import { motivoFueraDeHorario } from './horario';
 import { ErrorNegocio, puedeVerAlmacen, type UsuarioActual } from './usuario';
 
 const { facturas, facturaItems, facturaPagos, turnosCaja, cajas, almacenes, cotizaciones } = schema;
@@ -27,6 +29,7 @@ export type FacturaEntrada = z.infer<typeof facturaSchema>;
 
 /** Turno de caja abierto del usuario, con su caja y almacén. */
 export async function turnoAbierto(usuarioId: number) {
+  await cerrarCajasVencidas();
   const [t] = await db
     .select({
       id: turnosCaja.id,
@@ -46,6 +49,8 @@ export async function turnoAbierto(usuarioId: number) {
 
 export async function emitirFactura(u: UsuarioActual, datos: unknown) {
   const entrada = facturaSchema.parse(datos);
+  const fuera = motivoFueraDeHorario();
+  if (fuera) throw new ErrorNegocio(fuera);
   const turno = await turnoAbierto(u.id);
   if (!turno) throw new ErrorNegocio('Primero abre tu caja para poder facturar.');
 

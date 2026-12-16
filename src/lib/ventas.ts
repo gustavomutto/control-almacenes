@@ -6,6 +6,7 @@ import 'server-only';
 import { sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { hoyISO, sumarDias } from './formato';
+import { cerrarCajasVencidas } from './caja';
 
 export type FilaCaja = {
   region_id: number;
@@ -23,7 +24,10 @@ export type FilaCaja = {
   transferencia: number;
   /** Turnos abiertos en el rango que siguen sin cerrar. */
   abiertos: number;
+  /** Turnos cerrados con conteo registrado (de ellos salen contado y diferencia). */
   cerrados: number;
+  /** Turnos que el sistema cerró solo y a los que aún no les registran lo contado. */
+  sin_contar: number;
   /** Suma de lo contado y de las diferencias de los turnos ya cerrados. */
   contado: number | null;
   diferencia: number | null;
@@ -44,6 +48,7 @@ function filtro(permitidos: number[] | null, regionId: number | null): SQL {
 
 /** Una fila por caja (las inactivas solo si vendieron en el rango). */
 export async function ventasPorCaja(permitidos: number[] | null, desde: string, hasta: string, regionId: number | null = null): Promise<FilaCaja[]> {
+  await cerrarCajasVencidas();
   const r = await db.execute(sql`
     WITH f AS (
       SELECT caja_id,
@@ -66,7 +71,8 @@ export async function ventasPorCaja(permitidos: number[] | null, desde: string, 
     ), t AS (
       SELECT t.caja_id,
              COUNT(*) FILTER (WHERE t.cerrado_en IS NULL)::int AS abiertos,
-             COUNT(*) FILTER (WHERE t.cerrado_en IS NOT NULL)::int AS cerrados,
+             COUNT(*) FILTER (WHERE t.cerrado_en IS NOT NULL AND t.efectivo_contado IS NOT NULL)::int AS cerrados,
+             COUNT(*) FILTER (WHERE t.cerrado_en IS NOT NULL AND t.efectivo_contado IS NULL)::int AS sin_contar,
              SUM(t.efectivo_contado)::float AS contado,
              SUM(t.diferencia)::float AS diferencia,
              STRING_AGG(DISTINCT u.nombre, ', ') AS cajeros
@@ -80,7 +86,7 @@ export async function ventasPorCaja(permitidos: number[] | null, desde: string, 
            COALESCE(f.facturas, 0) AS facturas, COALESCE(f.anuladas, 0) AS anuladas,
            COALESCE(f.total, 0) AS total,
            COALESCE(p.efectivo, 0) AS efectivo, COALESCE(p.tarjeta, 0) AS tarjeta, COALESCE(p.transferencia, 0) AS transferencia,
-           COALESCE(t.abiertos, 0) AS abiertos, COALESCE(t.cerrados, 0) AS cerrados,
+           COALESCE(t.abiertos, 0) AS abiertos, COALESCE(t.cerrados, 0) AS cerrados, COALESCE(t.sin_contar, 0) AS sin_contar,
            t.contado, t.diferencia, f.ultima_venta
     FROM cajas c
     JOIN almacenes a ON a.id = c.almacen_id
@@ -93,14 +99,14 @@ export async function ventasPorCaja(permitidos: number[] | null, desde: string, 
   return r.rows as unknown as FilaCaja[];
 }
 
-export type Totales = Pick<FilaCaja, 'facturas' | 'anuladas' | 'total' | 'efectivo' | 'tarjeta' | 'transferencia' | 'abiertos'> & {
+export type Totales = Pick<FilaCaja, 'facturas' | 'anuladas' | 'total' | 'efectivo' | 'tarjeta' | 'transferencia' | 'abiertos' | 'sin_contar'> & {
   contado: number;
   diferencia: number;
   cerrados: number;
 };
 
 export function totalizar(filas: FilaCaja[]): Totales {
-  const t: Totales = { facturas: 0, anuladas: 0, total: 0, efectivo: 0, tarjeta: 0, transferencia: 0, abiertos: 0, cerrados: 0, contado: 0, diferencia: 0 };
+  const t: Totales = { facturas: 0, anuladas: 0, total: 0, efectivo: 0, tarjeta: 0, transferencia: 0, abiertos: 0, cerrados: 0, sin_contar: 0, contado: 0, diferencia: 0 };
   for (const f of filas) {
     t.facturas += f.facturas;
     t.anuladas += f.anuladas;
@@ -110,6 +116,7 @@ export function totalizar(filas: FilaCaja[]): Totales {
     t.transferencia += f.transferencia;
     t.abiertos += f.abiertos;
     t.cerrados += f.cerrados;
+    t.sin_contar += f.sin_contar;
     t.contado += f.contado ?? 0;
     t.diferencia += f.diferencia ?? 0;
   }

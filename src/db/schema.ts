@@ -113,12 +113,20 @@ export const usuarios = pgTable(
 
 // ─────────────────────────── Catálogo e inventario ───────────────────────────
 
+/** Categorías del catálogo. Las crea el administrador y al crear un producto se escoge una. */
+export const categorias = pgTable('categorias', {
+  id: serial('id').primaryKey(),
+  nombre: text('nombre').notNull().unique(),
+  activo: boolean('activo').notNull().default(true),
+  creadoEn: creado(),
+});
+
 export const productos = pgTable('productos', {
   id: serial('id').primaryKey(),
   codigo: text('codigo').notNull().unique(),
   nombre: text('nombre').notNull(),
   unidad: text('unidad').notNull().default('UND'),
-  categoria: text('categoria').notNull().default(''),
+  categoriaId: integer('categoria_id').references(() => categorias.id),
   // Precio de venta antes de IVA. Cada almacén puede tener el suyo en `existencias`.
   precioVenta: dinero('precio_venta').notNull().default(0),
   ivaPct: porcentaje('iva_pct').notNull().default(0),
@@ -246,6 +254,8 @@ export const turnosCaja = pgTable(
     efectivoEsperado: dinero('efectivo_esperado'),
     efectivoContado: dinero('efectivo_contado'),
     diferencia: dinero('diferencia'),
+    /** true = la cerró el sistema a la hora de cierre; el cajero registra después lo contado. */
+    cierreAutomatico: boolean('cierre_automatico').notNull().default(false),
     notas: text('notas').notNull().default(''),
   },
   (t) => [

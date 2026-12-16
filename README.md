@@ -47,15 +47,20 @@ envía** las columnas de costo.
 
 - **Inicio de sesión** con usuario y clave (bcrypt + cookie firmada httpOnly de 12 h; freno a
   intentos repetidos). Si el administrador desactiva a alguien, pierde el acceso de inmediato.
-- **Caja**: el cajero abre su caja con una base; al cerrar cuenta el efectivo y el sistema le dice
-  si cuadra, sobra o falta (base + ventas en efectivo − contado). Una caja no puede estar abierta
-  por dos personas, ni una persona en dos cajas.
+- **Horario y caja**: se factura de **7:30 a. m. a 5:30 p. m.** (hora de Colombia; se cambia con
+  `HORA_APERTURA` y `HORA_CIERRE`). El cajero abre su caja con una base; **a las 5:30 p. m. el
+  sistema cierra solo** todas las cajas abiertas con su efectivo esperado (base + ventas en
+  efectivo). Luego el cajero registra lo que contó y el sistema le dice si cuadra, sobra o falta.
+  Puede cerrar antes de la hora si lo necesita. Fuera del horario no se abre caja ni se factura.
+  Una caja no puede estar abierta por dos personas, ni una persona en dos cajas.
 - **Facturar**: buscador por nombre o código (sin importar tildes; `3*lamina` agrega 3),
   precio y descuento por línea, IVA por producto (0, 5 o 19 %), cliente (o «Consumidor final»),
   pago en efectivo / tarjeta / transferencia o mixto, cálculo de cambio, impresión en carta o
   ticket de 80 mm. Lo que está en pantalla se guarda en el equipo si se va la luz.
 - **Cotizaciones**: ver [docs/COTIZACIONES.md](docs/COTIZACIONES.md) — ciclo de vida, conversión a
   factura e indicadores.
+- **Categorías**: el administrador las crea (o al vuelo desde el producto con «+ Nueva
+  categoría…») y cada producto escoge una de la lista; se pueden renombrar o desactivar.
 - **Inventario unificado**: el administrador crea cada producto una sola vez y, en su ficha, llena
   una grilla con la **cantidad, costo, precio especial y mínimo de cada almacén**. Cada cambio queda
   en el kardex como ajuste con su motivo. Costo promedio ponderado por almacén en las entradas.
@@ -126,6 +131,7 @@ Pruebas: `npm test`. Revisión de tipos: `npm run lint`.
    - `AUTH_SECRET` = un texto largo al azar (`openssl rand -base64 32`)
    - `ADMIN_USUARIO` y `ADMIN_CLAVE` = el primer administrador
    - `ADMIN2_USUARIO` y `ADMIN2_CLAVE` = el administrador de ventas (opcional)
+   - `HORA_APERTURA` y `HORA_CIERRE` (opcionales, por defecto `07:30` y `17:30`)
    - `TZ` = `America/Bogota`
 4. **Settings → Networking → Generate Domain** para tener la URL pública.
 

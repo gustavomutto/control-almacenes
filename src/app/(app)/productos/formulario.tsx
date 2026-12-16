@@ -1,19 +1,36 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { accionGuardarProducto } from './actions';
 
-type P = { id: number; codigo: string; nombre: string; unidad: string; categoria: string; precioVenta: number; ivaPct: number; controlaStock: boolean; activo: boolean };
+type P = { id: number; codigo: string; nombre: string; unidad: string; categoriaId: number | null; precioVenta: number; ivaPct: number; controlaStock: boolean; activo: boolean };
 
-export function FormProducto({ producto }: { producto?: P }) {
+export type Categoria = { id: number; nombre: string; activo: boolean };
+
+export function FormProducto({ producto, categorias }: { producto?: P; categorias: Categoria[] }) {
   const [estado, accion, enviando] = useActionState(accionGuardarProducto, undefined);
+  const [cat, setCat] = useState(producto?.categoriaId ? String(producto.categoriaId) : categorias.some((c) => c.activo) ? '' : 'nueva');
+  // Al guardar con una categoría nueva, el producto ya trae su id: se selecciona sola.
+  useEffect(() => {
+    if (producto?.categoriaId) setCat(String(producto.categoriaId));
+  }, [producto?.categoriaId]);
+  // Las inactivas no se ofrecen, salvo la que ya tiene el producto.
+  const opciones = categorias.filter((c) => c.activo || c.id === producto?.categoriaId);
   return (
     <form action={accion} className="grid gap-x-4 gap-y-5 sm:grid-cols-6">
       {producto && <input type="hidden" name="id" value={producto.id} />}
       <div className="sm:col-span-2"><label className="etiqueta" htmlFor="codigo">Código</label><input id="codigo" name="codigo" className="input font-mono uppercase" defaultValue={producto?.codigo} required placeholder="Ej.: CEM-50" /></div>
       <div className="sm:col-span-4"><label className="etiqueta" htmlFor="nombre">Nombre</label><input id="nombre" name="nombre" className="input" defaultValue={producto?.nombre} required placeholder="Ej.: Cemento gris 50 kg" /></div>
-      <div className="sm:col-span-2"><label className="etiqueta" htmlFor="categoria">Categoría</label><input id="categoria" name="categoria" className="input" defaultValue={producto?.categoria} placeholder="Opcional" /></div>
+      <div className="sm:col-span-2">
+        <label className="etiqueta" htmlFor="categoriaId">Categoría</label>
+        <select id="categoriaId" name="categoriaId" className="input" value={cat} onChange={(e) => setCat(e.target.value)} required>
+          <option value="" disabled>Escoge una categoría…</option>
+          {opciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.activo ? '' : ' (inactiva)'}</option>)}
+          <option value="nueva">+ Nueva categoría…</option>
+        </select>
+        {cat === 'nueva' && <input name="categoriaNueva" className="input mt-2" placeholder="Nombre de la categoría nueva" required autoFocus />}
+      </div>
       <div className="sm:col-span-1"><label className="etiqueta" htmlFor="unidad">Unidad</label><input id="unidad" name="unidad" className="input" defaultValue={producto?.unidad ?? 'UND'} /></div>
       <div className="sm:col-span-2">
         <label className="etiqueta" htmlFor="precioVenta">Precio de venta <span className="font-normal text-slate-400">(sin IVA)</span></label>

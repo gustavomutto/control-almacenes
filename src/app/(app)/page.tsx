@@ -19,7 +19,8 @@ import {
   Package,
 } from 'lucide-react';
 import { db, schema } from '@/db';
-import { resumenTurno } from '@/lib/caja';
+import { resumenTurno, turnoPorContar } from '@/lib/caja';
+import { HORARIO_TEXTO } from '@/lib/horario';
 import { turnoAbierto } from '@/lib/facturas';
 import { fecha, hoyISO, numeroCotizacion, pesos, sumarDias } from '@/lib/formato';
 import { puede } from '@/lib/permisos';
@@ -211,6 +212,7 @@ async function cotizacionesVigentes(permitidos: number[] | null) {
 
 async function PanelCajero({ u }: { u: UsuarioActual }) {
   const turno = await turnoAbierto(u.id);
+  const pendiente = turno ? null : await turnoPorContar(u.id);
   const resumen = turno ? await resumenTurno(turno.id) : null;
   const { cotizaciones: c, clientes } = schema;
   const porVencer = u.almacenId
@@ -250,8 +252,10 @@ async function PanelCajero({ u }: { u: UsuarioActual }) {
           <div className="tarjeta flex flex-col items-start p-6">
             <span className="flex size-10 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Wallet className="size-5" /></span>
             <div className="mt-4 text-base font-semibold">Tu caja está cerrada</div>
-            <p className="mt-1 mb-5 text-sm text-slate-500">Ábrela con la base de efectivo para empezar a facturar.</p>
-            <Link href="/caja" className="btn-primario mt-auto">Abrir caja</Link>
+            <p className="mt-1 mb-5 text-sm text-slate-500">
+              {pendiente ? 'Se cerró automáticamente y falta registrar lo que contaste en el cajón.' : `Facturación de ${HORARIO_TEXTO}. Ábrela con la base de efectivo para empezar.`}
+            </p>
+            <Link href="/caja" className="btn-primario mt-auto">{pendiente ? 'Registrar conteo' : 'Abrir caja'}</Link>
           </div>
         )}
         <div className="tarjeta lg:col-span-2">

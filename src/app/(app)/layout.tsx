@@ -12,6 +12,7 @@ import {
   Receipt,
   ScanBarcode,
   Store,
+  Tags,
   UserCog,
   Users,
   Vault,
@@ -26,7 +27,7 @@ import { NOMBRE_ROL, puede, type Permiso } from '@/lib/permisos';
 import { requerirUsuario } from '@/lib/usuario';
 import { ZONA } from '@/lib/formato';
 
-type Item = { href: string; texto: string; icono: React.ReactNode; permiso?: Permiso; soloRol?: string[] };
+type Item = { href: string; texto: string; icono: React.ReactNode; permiso?: Permiso; soloRol?: string[]; excluir?: string[] };
 
 const MENU: { titulo?: string; items: Item[] }[] = [
   {
@@ -43,7 +44,8 @@ const MENU: { titulo?: string; items: Item[] }[] = [
   {
     titulo: 'Inventario',
     items: [
-      { href: '/productos', texto: 'Catálogo', icono: <Package />, permiso: 'catalogo' },
+      { href: '/productos', texto: 'Catálogo', icono: <Package />, permiso: 'catalogo', excluir: ['/productos/categorias'] },
+      { href: '/productos/categorias', texto: 'Categorías', icono: <Tags />, permiso: 'catalogo' },
       { href: '/inventario', texto: 'Existencias', icono: <Boxes />, permiso: 'verInventario' },
       { href: '/entradas', texto: 'Entradas de mercancía', icono: <PackagePlus />, permiso: 'entradas' },
     ],
@@ -87,7 +89,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               {grupo.titulo && <div className="px-3 pb-2 text-[11px] font-medium tracking-[0.08em] text-slate-500 uppercase">{grupo.titulo}</div>}
               <div className="space-y-0.5">
                 {visibles.map((it) => (
-                  <NavLink key={it.href} href={it.href} icono={it.icono}>{it.texto}</NavLink>
+                  <NavLink key={it.href} href={it.href} icono={it.icono} excluir={it.excluir}>{it.texto}</NavLink>
                 ))}
               </div>
             </div>

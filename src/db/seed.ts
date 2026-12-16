@@ -101,19 +101,25 @@ async function main() {
     await asegurarUsuario({ usuario: 'cajero.smr', nombre: 'Cajero Rodadero', clave: 'Demo123*', rol: 'CAJERO', almacenId: a2 });
     await asegurarUsuario({ usuario: 'cajero.vup', nombre: 'Cajero Valledupar', clave: 'Demo123*', rol: 'CAJERO', almacenId: a3 });
 
-    const demo: [string, string, string, number, number, number][] = [
-      // código, nombre, unidad, precio venta (sin IVA), IVA %, costo
-      ['LAM-PVC-6', 'Lámina PVC 6 m', 'UND', 48000, 19, 31000],
-      ['CORN-PVC', 'Cornisa PVC', 'UND', 9000, 19, 5200],
-      ['OMEGA-3', 'Omega galvanizada 3 m', 'UND', 7500, 19, 4600],
-      ['TORN-6', 'Tornillo drywall 6x1', 'UND', 80, 19, 35],
-      ['TUBO-12', 'Tubo PVC presión 1/2"', 'UND', 12500, 19, 8100],
-      ['CEM-50', 'Cemento gris 50 kg', 'BULTO', 32000, 0, 27500],
+    const categoria = async (nombre: string) => {
+      const [ya] = await db.select().from(schema.categorias).where(eq(schema.categorias.nombre, nombre));
+      if (ya) return ya.id;
+      const [c] = await db.insert(schema.categorias).values({ nombre }).returning();
+      return c.id;
+    };
+    const demo: [string, string, string, number, number, number, string][] = [
+      // código, nombre, unidad, precio venta (sin IVA), IVA %, costo, categoría
+      ['LAM-PVC-6', 'Lámina PVC 6 m', 'UND', 48000, 19, 31000, 'Cielos rasos'],
+      ['CORN-PVC', 'Cornisa PVC', 'UND', 9000, 19, 5200, 'Cielos rasos'],
+      ['OMEGA-3', 'Omega galvanizada 3 m', 'UND', 7500, 19, 4600, 'Perfilería'],
+      ['TORN-6', 'Tornillo drywall 6x1', 'UND', 80, 19, 35, 'Tornillería'],
+      ['TUBO-12', 'Tubo PVC presión 1/2"', 'UND', 12500, 19, 8100, 'Tubería'],
+      ['CEM-50', 'Cemento gris 50 kg', 'BULTO', 32000, 0, 27500, 'Construcción'],
     ];
-    for (const [codigo, nombre, unidad, precio, iva, costo] of demo) {
+    for (const [codigo, nombre, unidad, precio, iva, costo, cat] of demo) {
       let [p] = await db.select().from(productos).where(eq(productos.codigo, codigo));
       if (!p) {
-        [p] = await db.insert(productos).values({ codigo, nombre, unidad, precioVenta: precio, ivaPct: iva }).returning();
+        [p] = await db.insert(productos).values({ codigo, nombre, unidad, precioVenta: precio, ivaPct: iva, categoriaId: await categoria(cat) }).returning();
         for (const almacenId of [a1, a2, a3]) {
           await db.insert(existencias).values({ almacenId, productoId: p.id, cantidad: 100, costoPromedio: costo });
           await db.insert(schema.movimientos).values({

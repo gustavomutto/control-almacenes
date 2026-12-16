@@ -217,7 +217,7 @@ function FilasAlmacen({ nombre, filas }: { nombre: string; filas: FilaCaja[] }) 
           <td className="num">{pesos(f.efectivo)}</td>
           <td className="num">{pesos(f.tarjeta)}</td>
           <td className="num">{pesos(f.transferencia)}</td>
-          <td className="num">{f.cerrados ? pesos(f.contado) : <span className="text-slate-400">—</span>}</td>
+          <td className="num">{f.cerrados ? pesos(f.contado) : f.sin_contar ? <span className="text-xs text-amber-600">Sin contar</span> : <span className="text-slate-400">—</span>}</td>
           <td className="num"><Diferencia valor={f.diferencia} cerrados={f.cerrados} /></td>
         </tr>
       ))}
