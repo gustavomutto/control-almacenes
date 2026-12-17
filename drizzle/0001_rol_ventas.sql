@@ -1,0 +1,1 @@
+ALTER TYPE "public"."rol" ADD VALUE 'VENTAS';
