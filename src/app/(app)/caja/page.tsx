@@ -8,7 +8,7 @@ import { turnoAbierto } from '@/lib/facturas';
 import { fecha, fechaHora, pesos, ZONA } from '@/lib/formato';
 import { filtroAlmacenes, almacenesPermitidos, requerirPermiso } from '@/lib/usuario';
 import { Encabezado, Kpi } from '@/components/ui';
-import { FormAbrir, FormCerrar, FormConteo } from './formularios';
+import { FormAbrir, FormConteo } from './formularios';
 
 const horaCorta = (d: string | Date) => new Intl.DateTimeFormat('es-CO', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' }).format(new Date(d));
 
@@ -93,11 +93,7 @@ export default async function CajaPage() {
         </div>
         <div className="tarjeta p-5">
           <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><Clock className="size-4 text-slate-400" /> Cierre automático a las {horaTexto(HORA_CIERRE)}</h2>
-          <p className="text-sm text-slate-500">No tienes que cerrar la caja: el sistema la cierra sola a esa hora con el efectivo esperado. Después cuentas el cajón y registras lo contado aquí mismo.</p>
-          <details className="desplegable mt-5 border-t border-slate-100 pt-4">
-            <summary>Cerrar antes de la hora</summary>
-            <div className="mt-4"><FormCerrar turnoId={turno.id} /></div>
-          </details>
+          <p className="text-sm text-slate-500">La caja no se cierra a mano: el sistema la cierra sola a esa hora con el efectivo esperado. Después cuentas el cajón y registras lo contado aquí mismo.</p>
         </div>
       </div>
     </>

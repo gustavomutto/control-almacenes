@@ -9,6 +9,7 @@
  * queda cerrada con su efectivo esperado. El cajero registra después lo que contó.
  * No hace falta un proceso aparte: cada vez que alguien consulta las cajas se cierran las que
  * ya pasaron la hora, con la hora de cierre de ese día (no la hora de la consulta).
+ * Las cajas no se cierran a mano.
  */
 import 'server-only';
 import { and, eq, isNull, sql } from 'drizzle-orm';
@@ -100,26 +101,4 @@ export async function resumenTurno(turnoId: number) {
     anuladas: Number(c.rows[0].anuladas),
     total: Number(c.rows[0].total),
   };
-}
-
-export async function cerrarTurno(u: UsuarioActual, turnoId: number, contado: number, notas: string) {
-  const [t] = await db.select().from(turnosCaja).where(eq(turnosCaja.id, turnoId));
-  if (!t || t.cerradoEn) throw new ErrorNegocio('Ese turno no está abierto.');
-  if (t.usuarioId !== u.id && u.rol !== 'ADMIN') throw new ErrorNegocio('Solo quien abrió la caja puede cerrarla.');
-  if (!(contado >= 0)) throw new ErrorNegocio('Escribe cuánto efectivo contaste.');
-
-  const resumen = await resumenTurno(t.id);
-  const esperado = t.baseInicial + resumen.porMetodo.EFECTIVO;
-  const contadoR = Math.round(contado);
-  await db
-    .update(turnosCaja)
-    .set({
-      cerradoEn: new Date(),
-      efectivoEsperado: esperado,
-      efectivoContado: contadoR,
-      diferencia: contadoR - esperado,
-      notas: notas.slice(0, 500),
-    })
-    .where(and(eq(turnosCaja.id, t.id), isNull(turnosCaja.cerradoEn)));
-  return { esperado, contado: contadoR, diferencia: contadoR - esperado };
 }

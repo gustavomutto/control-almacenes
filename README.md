@@ -51,7 +51,7 @@ envía** las columnas de costo.
   `HORA_APERTURA` y `HORA_CIERRE`). El cajero abre su caja con una base; **a las 5:30 p. m. el
   sistema cierra solo** todas las cajas abiertas con su efectivo esperado (base + ventas en
   efectivo). Luego el cajero registra lo que contó y el sistema le dice si cuadra, sobra o falta.
-  Puede cerrar antes de la hora si lo necesita. Fuera del horario no se abre caja ni se factura.
+  Las cajas no se cierran a mano. Fuera del horario no se abre caja ni se factura.
   Una caja no puede estar abierta por dos personas, ni una persona en dos cajas.
 - **Facturar**: buscador por nombre o código (sin importar tildes; `3*lamina` agrega 3),
   precio y descuento por línea, IVA por producto (0, 5 o 19 %), cliente (o «Consumidor final»),

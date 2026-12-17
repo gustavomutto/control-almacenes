@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
-import { accionAbrir, accionCerrar, accionConteo } from './actions';
+import { accionAbrir, accionConteo } from './actions';
 
 export function FormAbrir({ cajas }: { cajas: { id: number; nombre: string; almacen: string; ocupada: string | null }[] }) {
   const [estado, accion, enviando] = useActionState(accionAbrir, undefined);
@@ -24,34 +24,6 @@ export function FormAbrir({ cajas }: { cajas: { id: number; nombre: string; alma
       </div>
       {estado?.error && <p className="text-sm text-red-600">{estado.error}</p>}
       <button className="btn-primario w-full" disabled={enviando || !libres.length}>Abrir caja</button>
-    </form>
-  );
-}
-
-export function FormCerrar({ turnoId }: { turnoId: number }) {
-  const [estado, accion, enviando] = useActionState(accionCerrar, undefined);
-  if (estado?.ok) return <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{estado.ok}</p>;
-  return (
-    <form action={accion} className="space-y-3">
-      <input type="hidden" name="turnoId" value={turnoId} />
-      <div>
-        <label className="etiqueta">Efectivo contado en el cajón</label>
-        <input name="contado" type="number" min="0" className="input text-lg" required />
-      </div>
-      <div>
-        <label className="etiqueta">Notas (opcional)</label>
-        <input name="notas" className="input" />
-      </div>
-      {estado?.error && <p className="text-sm text-red-600">{estado.error}</p>}
-      <button
-        className="btn-peligro w-full"
-        disabled={enviando}
-        onClick={(e) => {
-          if (!confirm('¿Cerrar la caja? Después de cerrarla no podrás facturar hasta abrir otra vez.')) e.preventDefault();
-        }}
-      >
-        Cerrar caja
-      </button>
     </form>
   );
 }
