@@ -1,0 +1,83 @@
+{
+  "name": "tienda-ropa",
+  "productName": "Tienda de Ropa",
+  "version": "1.0.0",
+  "description": "Inventario, facturación y caja para tiendas de ropa y accesorios, con fotos de cada producto",
+  "main": "main.js",
+  "author": "Control Almacenes",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/servicios.test.js",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "co.controlalmacenes.tiendaropa",
+    "productName": "Tienda de Ropa",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "package.json",
+      "build/icon.png",
+      "!node_modules/sql.js/dist/*.zip",
+      "!node_modules/sql.js/dist/sql-asm*",
+      "!node_modules/sql.js/dist/worker.*",
+      "!node_modules/sql.js/dist/*-debug*",
+      "!node_modules/sql.js/dist/*-inline*",
+      "!node_modules/sql.js/.devcontainer"
+    ],
+    "asarUnpack": [
+      "node_modules/sql.js/dist/sql-wasm.wasm"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Tienda de Ropa",
+      "artifactName": "TiendaDeRopa-Instalador-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.business",
+      "icon": "build/icon.png",
+      "artifactName": "TiendaDeRopa-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "build/icon.png",
+      "maintainer": "Control Almacenes",
+      "artifactName": "TiendaDeRopa-${version}.${ext}"
+    },
+    "publish": []
+  }
+}

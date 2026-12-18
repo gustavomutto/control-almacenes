@@ -1,0 +1,53 @@
+# Arma los instaladores del programa de escritorio «Tienda de Ropa».
+# Se ejecuta solo al cambiar la carpeta tienda-ropa/, o a mano desde la pestaña
+# Actions > «Instaladores Tienda de Ropa» > Run workflow.
+# Los instaladores quedan para descargar en la sección «Artifacts» de cada ejecución.
+name: Instaladores Tienda de Ropa
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tienda-ropa/**'
+      - '.github/workflows/tienda-ropa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  instalador:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            nombre: windows
+          - os: macos-latest
+            nombre: mac
+          - os: ubuntu-latest
+            nombre: linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tienda-ropa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tienda-ropa/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx electron-builder --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tienda-ropa-${{ matrix.nombre }}
+          path: |
+            tienda-ropa/dist/*.exe
+            tienda-ropa/dist/*.dmg
+            tienda-ropa/dist/*.AppImage
+            tienda-ropa/dist/*.deb
+          if-no-files-found: error

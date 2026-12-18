@@ -1,5 +1,10 @@
 # Control de almacenes — facturación, inventario y rentabilidad
 
+> **Nuevo: programa de escritorio para tiendas de ropa y accesorios.** En la carpeta
+> [`tienda-ropa/`](tienda-ropa/README.md) está una versión que se instala en el computador
+> (Windows, Mac o Linux), funciona sin internet y maneja inventario por talla y color,
+> facturación con la foto de cada prenda, caja diaria con conteo de billetes y reportes.
+
 Sistema web para varios almacenes. Cada almacén tiene su propio sitio de facturación
 (vender, cotizar, inventario, caja) y la administración ve el consolidado con la ganancia real.
 
