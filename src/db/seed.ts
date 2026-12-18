@@ -73,6 +73,17 @@ async function main() {
     rol: 'ADMIN',
   });
 
+  // Clave olvidada: con ADMIN_RESTABLECER=true el administrador vuelve a quedar con ADMIN_CLAVE
+  // (y activo). Hay que volver a ponerla en false después, o se restablece en cada despliegue.
+  if (process.env.ADMIN_RESTABLECER === 'true') {
+    if (!process.env.ADMIN_CLAVE) throw new Error('ADMIN_RESTABLECER=true necesita ADMIN_CLAVE');
+    await db
+      .update(usuarios)
+      .set({ claveHash: await bcrypt.hash(process.env.ADMIN_CLAVE, 10), activo: true })
+      .where(eq(usuarios.id, adminId));
+    console.log(`  clave del administrador restablecida (${process.env.ADMIN_USUARIO || 'admin'})`);
+  }
+
   if (process.env.ADMIN2_CLAVE) {
     await asegurarUsuario({
       usuario: process.env.ADMIN2_USUARIO || 'admin2',

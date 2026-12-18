@@ -130,6 +130,8 @@ Pruebas: `npm test`. Revisión de tipos: `npm run lint`.
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (variable de referencia)
    - `AUTH_SECRET` = un texto largo al azar (`openssl rand -base64 32`)
    - `ADMIN_USUARIO` y `ADMIN_CLAVE` = el primer administrador
+   - `ADMIN_RESTABLECER` = `true` solo si se olvidó la clave del administrador: en el siguiente
+     despliegue queda con `ADMIN_CLAVE`. Después se vuelve a poner en `false`.
    - `ADMIN2_USUARIO` y `ADMIN2_CLAVE` = el administrador de ventas (opcional)
    - `HORA_APERTURA` y `HORA_CIERRE` (opcionales, por defecto `07:30` y `17:30`)
    - `TZ` = `America/Bogota`
