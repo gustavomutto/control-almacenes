@@ -89,7 +89,7 @@ async function PanelGerencial({ u }: { u: UsuarioActual }) {
         <Kpi titulo="Inventario a precio de costo" valor={pesos(invCosto)} icono={Boxes} tono="marca" nota={`${inv.length} almacenes · ${pesos(suma(inv, 'valor_venta'))} a precio de venta`} />
         <Kpi titulo="Utilidad del mes (sin IVA)" valor={pesos(mesUtil)} icono={PiggyBank} tono="bien" nota={mesBase ? `Margen ${Math.round((mesUtil / mesBase) * 100)} % sobre ${pesos(mesBase)}` : 'Sin ventas este mes'} />
         {esAdmin ? (
-          <Kpi titulo="Productos bajo el mínimo" valor={bajoMinimo} icono={TriangleAlert} tono={bajoMinimo ? 'alerta' : 'normal'} nota={bajoMinimo ? <Link href="/inventario?filtro=bajo" className="enlace">Revisar existencias</Link> : 'Todo el inventario está sobre el mínimo'} />
+          <Kpi titulo="Alertas de stock mínimo" valor={bajoMinimo} icono={TriangleAlert} tono={bajoMinimo ? 'alerta' : 'normal'} nota={bajoMinimo ? <Link href="/inventario?filtro=bajo" className="enlace">Producto por almacén · revisar</Link> : 'Todo el inventario está sobre el mínimo'} />
         ) : (
           <Kpi titulo="Cotizaciones vigentes" valor={pesos(cot.valor)} icono={FileText} nota={`${cot.n} por cerrar`} />
         )}

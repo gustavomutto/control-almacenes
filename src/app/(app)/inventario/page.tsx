@@ -34,6 +34,8 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
       precio: sql<number>`MAX(COALESCE(${e.precioVenta}, ${p.precioVenta}))::float`,
       cantidad: sql<number>`SUM(${e.cantidad})::float`,
       minimo: sql<number>`SUM(${e.stockMinimo})::float`,
+      // Almacenes donde este producto está en o bajo su mínimo (el mínimo es de cada almacén, no del total).
+      bajoEn: sql<string[]>`COALESCE(ARRAY_AGG((SELECT "a"."nombre" FROM "almacenes" "a" WHERE "a"."id" = "existencias"."almacen_id") ORDER BY "existencias"."almacen_id") FILTER (WHERE ${e.cantidad} <= ${e.stockMinimo} AND ${p.controlaStock}), '{}')`,
       valor: sql<number>`SUM(${e.cantidad} * ${e.costoPromedio})::float`,
       costo: sql<number>`CASE WHEN SUM(${e.cantidad}) > 0 THEN SUM(${e.cantidad} * ${e.costoPromedio}) / SUM(${e.cantidad}) ELSE MAX(${e.costoPromedio}) END::float`,
     })
@@ -44,11 +46,12 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
     .orderBy(p.nombre);
 
   const lista = filas.filter((f) =>
-    sp.filtro === 'bajo' ? f.cantidad <= f.minimo : sp.filtro === 'agotado' ? f.cantidad <= 0 : true,
+    sp.filtro === 'bajo' ? f.bajoEn.length > 0 : sp.filtro === 'agotado' ? f.cantidad <= 0 : true,
   );
   const valorTotal = lista.reduce((s, f) => s + Math.max(0, f.valor), 0);
   const unidades = lista.reduce((s, f) => s + f.cantidad, 0);
-  const bajos = filas.filter((f) => f.cantidad <= f.minimo).length;
+  // Cada producto cuenta una vez por almacén donde está bajo, igual que en el inicio.
+  const bajos = filas.reduce((s, f) => s + f.bajoEn.length, 0);
   const nombreAlmacen = almacenId ? almacenesLista.find((a) => a.id === almacenId)?.nombre : 'Todos los almacenes';
 
   return (
@@ -60,7 +63,7 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
       <div className={`mb-5 grid gap-4 ${verCostos ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         {verCostos && <Kpi titulo="Valor del inventario a costo" valor={pesos(valorTotal)} nota="existencias × costo promedio" />}
         <Kpi titulo="Productos" valor={lista.length} nota={`${cant(unidades)} unidades`} />
-        <Kpi titulo="En o bajo el mínimo" valor={bajos} tono={bajos ? 'mal' : 'normal'} />
+        <Kpi titulo="En o bajo el mínimo" valor={bajos} tono={bajos ? 'mal' : 'normal'} nota={almacenId ? 'productos' : 'producto por almacén'} />
       </div>
 
       <div className="tarjeta">
@@ -108,8 +111,9 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
                     ) : (
                       f.nombre
                     )}
+                    {!almacenId && f.bajoEn.length > 0 && <div className="text-xs text-amber-600">Bajo el mínimo en {f.bajoEn.join(', ')}</div>}
                   </td>
-                  <td className={`num font-medium ${f.cantidad <= 0 ? 'text-red-600' : f.cantidad <= f.minimo ? 'text-amber-600' : ''}`}>
+                  <td className={`num font-medium ${f.cantidad <= 0 ? 'text-red-600' : f.bajoEn.length ? 'text-amber-600' : ''}`}>
                     {cant(f.cantidad)} <span className="text-xs font-normal text-slate-400">{f.unidad}</span>
                   </td>
                   <td className="num text-slate-500">{cant(f.minimo)}</td>

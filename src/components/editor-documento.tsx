@@ -230,7 +230,7 @@ export function EditorDocumento(p: Props) {
               <tr>
                 <th>Producto</th>
                 <th className="w-24 num">Cant.</th>
-                <th className="w-32 num">Precio</th>
+                <th className="w-28 num">Precio</th>
                 <th className="w-20 num">Desc. %</th>
                 <th className="w-16 num">IVA</th>
                 <th className="w-32 num">Total</th>

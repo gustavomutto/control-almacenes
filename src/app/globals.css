@@ -88,6 +88,16 @@
   .tabla tbody tr {
     @apply transition-colors hover:bg-slate-50/60;
   }
+  /* Casillas numéricas dentro de tablas: sin flechitas, para que quepa la cifra completa. */
+  .tabla input[type='number'] {
+    @apply px-2;
+    appearance: textfield;
+  }
+  .tabla input[type='number']::-webkit-inner-spin-button,
+  .tabla input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
   .tabla tr:last-child td {
     @apply border-b-0;
   }
