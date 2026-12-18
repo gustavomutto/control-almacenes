@@ -178,6 +178,8 @@ app.get('/', (req, res) => {
   if (!req.session.usuario) return res.redirect('/login');
   if (req.session.usuario.rol === 'almacen') return res.redirect('/almacen');
   if (req.session.usuario.rol === 'inventario') return res.redirect('/inventario');
+  // La jefa entra directo a las cajas: es lo que más mira.
+  if (req.session.usuario.rol === 'jefa') return res.redirect('/jefa/cajas');
   return res.redirect('/jefa');
 });
 
