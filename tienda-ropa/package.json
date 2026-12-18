@@ -3,6 +3,7 @@
   "productName": "Tienda de Ropa",
   "version": "1.0.0",
   "description": "Inventario, facturación y caja para tiendas de ropa y accesorios, con fotos de cada producto",
+  "homepage": "https://github.com/gustavomutto/control-almacenes",
   "main": "main.js",
   "author": "Control Almacenes",
   "license": "UNLICENSED",
