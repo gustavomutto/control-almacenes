@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
+    "db:demo": "HORA_APERTURA=00:00 HORA_CIERRE=23:59 tsx --require ./scripts/sin-server-only.cjs src/db/demo.ts",
     "db:studio": "drizzle-kit studio",
     "test": "tsx --test src/**/*.test.ts"
   },

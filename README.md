@@ -150,6 +150,26 @@ El proyecto `control-almacenes-v2` en Railway tiene la aplicación (servicio `ap
 despliega solo con cada push a la rama `claude/happy-ride-a0do9c`) y su PostgreSQL. Para
 publicar desde `main`, cambia la rama en *Settings → Source* del servicio.
 
+## Sitio de demostración
+
+Para mostrarle el sistema a un cliente sin tocar los datos reales hay un proyecto aparte en
+Railway (`control-almacenes-demo`) con su propia base, la misma aplicación y el usuario
+**`demo` / `demo`** (administrador completo).
+
+`npm run db:demo` llena esa base con una operación ficticia: cuatro almacenes en dos regiones,
+seis cajeros, 28 productos, clientes, unas 2.000 facturas en 30 días, cotizaciones y cierres de
+caja. Solo corre con `SITIO_DEMO=true`; en cualquier otra base no hace nada.
+
+- Si los datos son de otro día, **borra la base entera** y la genera de nuevo. Así cada día
+  empieza limpia aunque el visitante haya cambiado cosas.
+- Si ya son de hoy, agrega las ventas del día hasta la hora actual.
+
+En el proyecto demo:
+- Servicio `app`: pre-deploy `npm run db:demo`; variables `SITIO_DEMO=true`, `DEMO_CLAVE`,
+  `ADMIN_CLAVE`, `AUTH_SECRET`, `DATABASE_URL`, `TZ`.
+- Servicio `demo-cron`: el mismo repositorio, start command `npm run db:demo`, cron cada hora,
+  con las mismas variables de base de datos.
+
 ## Pendiente para siguientes fases
 
 - **Facturación electrónica DIAN**: hoy se emite factura POS/interna. La electrónica requiere un
