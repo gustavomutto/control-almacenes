@@ -1,0 +1,78 @@
+<%- include('../partials/head', { titulo: 'Por pagar — ' + proveedor.nombre }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <p style="margin:0 0 10px"><a href="/jefa/por-pagar">← Por pagar</a></p>
+  <div class="panel">
+    <h2 style="margin-bottom:2px"><%= proveedor.nombre %></h2>
+    <p class="ayuda"><%= [proveedor.nit && 'NIT ' + proveedor.nit, proveedor.telefono && 'Tel ' + proveedor.telefono, proveedor.contacto].filter(Boolean).join(' · ') %></p>
+    <div class="tarjetas">
+      <div class="tarjeta"><span>Se le debe</span><strong><%= fmt(resumen.total) %></strong></div>
+      <div class="tarjeta gastos"><span>Vencido</span><strong><%= fmt(resumen.vencido) %></strong></div>
+    </div>
+
+    <% const deben = lista.filter(f => f.saldo > 0); %>
+    <% if (deben.length) { %>
+      <h3 id="pagar">Registrar un pago</h3>
+      <form method="post" action="/jefa/por-pagar/proveedor/<%= proveedor.id %>/pagos" class="rejilla tres" style="margin-bottom:20px"
+            onsubmit="this.querySelector('button').disabled = true">
+        <label class="campo">Qué se paga
+          <select name="factura" id="pagoFactura">
+            <option value="" data-saldo="<%= resumen.total %>">Repartir, primero la que vence antes</option>
+            <% deben.forEach(f => { %><option value="<%= f.id %>" data-saldo="<%= f.saldo %>" <%= facturaSel === String(f.id) ? 'selected' : '' %>>Factura <%= f.factura_proveedor || f.numero %> — debe <%= fmt(f.saldo) %></option><% }) %>
+          </select>
+        </label>
+        <label class="campo">Valor <input class="in n" type="number" name="valor" id="pagoValor" min="0.01" step="0.01" required></label>
+        <label class="campo">Fecha <input type="date" name="fecha" value="<%= hoy %>" max="<%= hoy %>" required></label>
+        <label class="campo">Cómo se pagó
+          <select name="metodo" required><% metodos.forEach(m => { %><option><%= m %></option><% }) %></select>
+        </label>
+        <label class="campo">N° de comprobante <input name="referencia" maxlength="80"></label>
+        <label class="campo">Nota <input name="nota" maxlength="200"></label>
+        <div><button class="btn prim" type="submit">Guardar pago</button></div>
+      </form>
+    <% } %>
+
+    <h3>Facturas</h3>
+    <%- include('../partials/facturas_proveedor', { lista, conProveedor: false }) %>
+
+    <h3 style="margin-top:20px">Pagos</h3>
+    <div class="tabla-scroll-x">
+    <table data-paginar class="tabla">
+      <thead><tr><th>Pago</th><th>Fecha</th><th>Facturas</th><th>Cómo</th><th>Registró</th><th class="n">Valor</th></tr></thead>
+      <tbody>
+        <% pagos.forEach(p => { %>
+          <tr class="<%= p.anulado ? 'anulada' : '' %>">
+            <td><a href="/jefa/pagos-proveedor/<%= p.id %>">N° <%= p.numero %></a><%= p.anulado ? ' (anulado)' : '' %></td>
+            <td><%= fechaCorta(p.fecha) %></td>
+            <td><%= p.facturas || '—' %></td>
+            <td><%= p.metodo %><%= p.referencia ? ' · ' + p.referencia : '' %></td>
+            <td><%= p.quien || '—' %></td>
+            <td class="n"><%= fmt(p.valor) %></td>
+          </tr>
+        <% }) %>
+        <% if (pagos.length === 0) { %><tr><td colspan="6" class="vacio">Todavía no hay pagos.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</main>
+<script>
+  (function () {
+    const f = document.getElementById('pagoFactura');
+    if (!f) return;
+    const v = document.getElementById('pagoValor');
+    const poner = () => {
+      const saldo = f.selectedOptions[0].dataset.saldo;
+      v.max = saldo;
+      v.value = f.value ? saldo : '';
+    };
+    f.addEventListener('change', poner);
+    poner();
+    // Si se vuelve con «Atrás», el botón queda disponible otra vez.
+    window.addEventListener('pageshow', () => (f.form.querySelector('button').disabled = false));
+  })();
+</script>
+</body>
+</html>

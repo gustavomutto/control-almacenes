@@ -142,7 +142,8 @@ async function ponerCostos(pool, { docId, costos, usuarioId }) {
       total += c * Number(l.cantidad);
       await client.query('UPDATE inventario_doc_lineas SET costo_unit = $2 WHERE id = $1', [l.id, c]);
       if (l.producto_id) {
-        await aplicarCostoPromedio(client, l.producto_id, Number(l.cantidad), c);
+        const r = await aplicarCostoPromedio(client, l.producto_id, Number(l.cantidad), c);
+        if (r) await client.query('UPDATE inventario_doc_lineas SET costo_antes = $2, costo_despues = $3 WHERE id = $1', [l.id, r.antes, r.despues]);
         await client.query(
           'UPDATE movimientos_inventario SET costo_unit = $3 WHERE inventario_doc_id = $1 AND producto_id = $2',
           [docId, l.producto_id, c]

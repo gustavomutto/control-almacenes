@@ -10,6 +10,7 @@ const kardex = require('../lib/kardex');
 const entregas = require('../lib/entregas');
 const ventasCantidad = require('../lib/ventas_cantidad');
 const compras = require('../lib/compras');
+const porPagar = require('../lib/porpagar');
 const { crearTraslado, cargarTraslado, listarTraslados, recibirTraslado, porRecibir } = require('../lib/traslados');
 
 const router = express.Router();
@@ -277,9 +278,14 @@ router.post(['/entrada', '/salida'], express.json({ limit: '256kb' }), async (re
     const almacenId = Number(req.body.almacen_id);
     if (!sedes.some((s) => s.id === almacenId)) throw new Error('No puedes registrar en ese almacén.');
     if (req.session.usuario.rol === 'almacen' && tipo !== 'entrada') throw new Error('La caja solo registra entradas.');
+    const administra = ['jefa', 'admin'].includes(req.session.usuario.rol);
     let compra = null;
     let lineas = req.body.lineas;
     if (tipo === 'entrada' && req.body.motivo === kardex.MOTIVO_COMPRA) {
+      // Solo la administración dice cómo se paga; lo demás queda «por definir».
+      const condiciones = administra
+        ? porPagar.leerCondiciones({ forma: req.body.forma_compra, vence: req.body.vence, total: req.body.total_factura })
+        : null;
       const pr = await compras.proveedorDeLaCompra(pool, {
         proveedorId: req.body.proveedor_id,
         proveedorNuevo: req.body.proveedor_nuevo,
@@ -289,9 +295,10 @@ router.post(['/entrada', '/salida'], express.json({ limit: '256kb' }), async (re
         proveedorNombre: pr ? pr.nombre : null,
         factura: req.body.factura_proveedor,
         fecha: req.body.fecha_factura,
+        condiciones,
       };
       // Solo la administración pone costos; los demás reciben cantidades.
-      if (!['jefa', 'admin'].includes(req.session.usuario.rol) && Array.isArray(lineas)) {
+      if (!administra && Array.isArray(lineas)) {
         lineas = lineas.map((l) => ({ producto_id: l.producto_id, cantidad: l.cantidad }));
       }
     }
@@ -303,10 +310,11 @@ router.post(['/entrada', '/salida'], express.json({ limit: '256kb' }), async (re
       lineas,
       compra,
       usuarioId: req.session.usuario.id,
+      confirmado: req.body.confirmado === true,
     });
     res.json({ ok: true, id: r.id, numero: r.numero, ver: `/inventario/documentos/${r.id}` });
   } catch (err) {
-    res.status(400).json({ ok: false, error: err.message });
+    res.status(400).json({ ok: false, error: err.message, aviso: Boolean(err.aviso) });
   }
 });
 
@@ -384,9 +392,13 @@ router.post('/documentos/:id/anular', async (req, res) => {
       almacenIds: sedes.map((s) => s.id),
       usuarioId: req.session.usuario.id,
     });
+    const porRevisar =
+      doc.costosPorRevisar.length && ['jefa', 'admin'].includes(req.session.usuario.rol)
+        ? ` Revisa en «Costos» el costo de: ${doc.costosPorRevisar.join(', ')}. No se devolvió solo porque cambió después o no había uno anterior.`
+        : '';
     res.redirect(
       `/inventario/documentos/${req.params.id}?ok=` +
-        encodeURIComponent(`${kardex.NOMBRE_DOC[doc.tipo]} N° ${doc.numero} anulada: el inventario volvió a como estaba.`)
+        encodeURIComponent(`${kardex.NOMBRE_DOC[doc.tipo]} N° ${doc.numero} anulada: el inventario volvió a como estaba.${porRevisar}`)
     );
   } catch (err) {
     res.redirect(`/inventario/documentos/${req.params.id}?error=` + encodeURIComponent(err.message));

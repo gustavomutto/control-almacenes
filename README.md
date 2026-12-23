@@ -231,6 +231,26 @@ cada una carga lo suyo; ninguna ve ni puede tocar los botones de la otra.
 Si a un botón le quitan del catálogo alguno de sus productos, deja de aparecer al facturar —para
 que nadie cobre algo que ya no existe— y en «Rápidos» queda marcado como **«revisar»**.
 
+## Por pagar a proveedores
+
+Al registrar una compra, la jefa o el administrador dicen si fue **de contado** o **a crédito**, con
+su vencimiento y el **total de la factura**. Ese total es la deuda, aparte de los costos de los
+productos, que pueden estar sin IVA. Si recibe otra persona, solo anota cantidades y la compra queda
+«por definir». Las compras de antes de esta versión no cuentan como deuda hasta marcarlas a crédito.
+
+En **«Por pagar»** se ve cuánto se debe, lo vencido y lo que vence en los próximos 7 días. Un pago
+puede ir a una factura o repartirse empezando por la que vence antes, y tiene comprobante para
+imprimir. **No sale de la caja de los almacenes**: no cambia el arqueo ni el efectivo a entregar.
+
+- No se puede pagar más que el saldo.
+- Una compra con pagos no se anula hasta anular primero esos pagos.
+- Si la factura del proveedor ya está registrada, el sistema avisa antes de guardarla otra vez.
+- Al anular una compra, el **costo promedio** vuelve al de antes. Si el costo cambió después, o no
+  se sabe cuál había, no se toca y se avisa qué productos revisar en «Costos».
+
+Pruebas (borran la base que se les dé; su nombre debe contener «prueba»):
+`DATABASE_URL_PRUEBA=postgres://…/prueba npm test`
+
 ## Filtrar las facturas por forma de pago
 
 En «Facturas» hay un filtro al lado de la fecha: **Todas**, **Efectivo**, **Transferencia**,

@@ -19,6 +19,7 @@ const rec = require('../lib/recuperar');
 const anulaciones = require('../lib/anulaciones');
 const bitacora = require('../lib/bitacora');
 const compras = require('../lib/compras');
+const porPagar = require('../lib/porpagar');
 const permisos = require('../lib/permisos');
 const analisis = require('../lib/analisis');
 const { papelCss, fechaTexto, horaTexto, papelEfectivo } = require('../lib/impresion');
@@ -113,7 +114,7 @@ router.get('/', async (req, res) => {
   const totalUnidades = unidades.rows.reduce((a, r) => a + Number(r.cantidad), 0);
 
   // Alertas: productos bajo el mínimo, material por entregar y solicitudes de crédito.
-  const [bajoMinimo, porEntregar, cartera, negativos, enCamino, sinCosto] = await Promise.all([
+  const [bajoMinimo, porEntregar, cartera, negativos, enCamino, sinCosto, deudas] = await Promise.all([
     kardex.conteoBajoMinimo(pool),
     entregas.resumenPendientes(pool),
     clientes.resumenCartera(pool),
@@ -126,10 +127,11 @@ router.get('/', async (req, res) => {
     ),
     pool.query("SELECT COUNT(*)::int AS n FROM traslados WHERE estado = 'en_camino' AND anulado = false"),
     pool.query("SELECT COUNT(*)::int AS n FROM inventario_docs WHERE motivo = 'Compra a proveedor' AND costos_completos = false AND anulado = false"),
+    porPagar.resumen(pool),
   ]);
 
   res.render('jefa/panel', {
-    alertas: { bajoMinimo, porEntregar, cartera, negativos: negativos.rows, enCamino: enCamino.rows[0].n, sinCosto: sinCosto.rows[0].n },
+    alertas: { bajoMinimo, porEntregar, cartera, negativos: negativos.rows, enCamino: enCamino.rows[0].n, sinCosto: sinCosto.rows[0].n, deudas },
     regiones,
     sinRegion,
     totales: sumar(filas),
@@ -1275,7 +1277,18 @@ router.get('/compras', async (req, res) => {
 router.get('/compras/:id(\\d+)', async (req, res) => {
   const datos = await compras.cargarCompra(pool, Number(req.params.id));
   if (!datos) return res.status(404).render('404');
-  res.render('jefa/compra', { ...datos, error: req.query.error || null, mensaje: req.query.ok || null, activo: 'compras' });
+  const { compra } = datos;
+  const pagosCompra = compra.proveedor_id ? await porPagar.pagos(pool, { proveedorId: compra.proveedor_id, docId: compra.id }) : [];
+  const [factura] = ['credito', 'pendiente'].includes(compra.forma_compra) ? await porPagar.facturas(pool, { docIds: [compra.id] }) : [];
+  res.render('jefa/compra', {
+    ...datos,
+    factura: factura || null,
+    pagosCompra,
+    formas: porPagar.FORMAS,
+    error: req.query.error || null,
+    mensaje: req.query.ok || null,
+    activo: 'compras',
+  });
 });
 
 router.post('/compras/:id(\\d+)/costos', async (req, res) => {
@@ -1286,6 +1299,100 @@ router.post('/compras/:id(\\d+)/costos', async (req, res) => {
     res.redirect(`/jefa/compras/${req.params.id}?ok=` + encodeURIComponent(`Costos guardados: total $ ${r.total.toLocaleString('es-CO')}. El costo promedio de cada producto quedó actualizado.`));
   } catch (err) {
     res.redirect(`/jefa/compras/${req.params.id}?error=` + encodeURIComponent(err.message));
+  }
+});
+
+router.post('/compras/:id(\\d+)/condiciones', async (req, res) => {
+  const ir = (clave, texto) => res.redirect(`/jefa/compras/${req.params.id}?${clave}=` + encodeURIComponent(texto));
+  try {
+    const c = await porPagar.ponerCondiciones(pool, {
+      docId: Number(req.params.id),
+      forma: req.body.forma_compra,
+      vence: req.body.vence,
+      total: req.body.total_factura,
+      usuarioId: req.session.usuario.id,
+    });
+    ir('ok', c.forma === 'contado' ? 'Quedó como pagada de contado.'
+      : c.total === null ? 'Quedó a crédito, pero falta el total de la factura para saber cuánto se debe.'
+        : 'Quedó a crédito en «Por pagar».');
+  } catch (err) {
+    ir('error', err.message);
+  }
+});
+
+// ======================= CUENTAS POR PAGAR =======================
+
+router.get('/por-pagar', async (req, res) => {
+  const lista = await porPagar.facturas(pool);
+  const estado = ['vencida', 'semana', 'al_dia', 'sin_valor', 'por_definir', 'pagada'].includes(req.query.estado) ? req.query.estado : '';
+  res.render('jefa/por_pagar', {
+    lista: lista.filter((f) => (estado ? f.estado === estado : f.estado !== 'pagada')),
+    proveedores: porPagar.porProveedor(lista),
+    resumen: porPagar.resumir(lista),
+    estados: porPagar.ESTADOS,
+    estado,
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+    activo: 'porpagar',
+  });
+});
+
+router.get('/por-pagar/proveedor/:id(\\d+)', async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM proveedores WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).render('404');
+  const lista = await porPagar.facturas(pool, { proveedorId: rows[0].id });
+  res.render('jefa/por_pagar_proveedor', {
+    proveedor: rows[0],
+    lista,
+    resumen: porPagar.resumir(lista),
+    pagos: await porPagar.pagos(pool, { proveedorId: rows[0].id }),
+    metodos: porPagar.METODOS,
+    facturaSel: String(req.query.factura || ''),
+    hoy: hoyISO(),
+    mensaje: req.query.ok || null,
+    error: req.query.error || null,
+    activo: 'porpagar',
+  });
+});
+
+router.post('/por-pagar/proveedor/:id(\\d+)/pagos', async (req, res) => {
+  try {
+    const r = await porPagar.registrarPago(pool, {
+      proveedorId: Number(req.params.id),
+      docId: /^\d+$/.test(String(req.body.factura || '')) ? Number(req.body.factura) : null,
+      valor: req.body.valor,
+      metodo: req.body.metodo,
+      referencia: req.body.referencia,
+      nota: req.body.nota,
+      fecha: req.body.fecha,
+      usuarioId: req.session.usuario.id,
+    });
+    res.redirect(`/jefa/pagos-proveedor/${r.id}?nuevo=1`);
+  } catch (err) {
+    res.redirect(`/jefa/por-pagar/proveedor/${req.params.id}?error=` + encodeURIComponent(err.message));
+  }
+});
+
+router.get('/pagos-proveedor/:id(\\d+)', async (req, res) => {
+  const datos = await porPagar.cargarPago(pool, Number(req.params.id));
+  if (!datos) return res.status(404).render('404');
+  res.render('jefa/pago_proveedor', {
+    ...datos,
+    saldo: porPagar.resumir(await porPagar.facturas(pool, { proveedorId: datos.pago.proveedor_id })).total,
+    nuevo: req.query.nuevo === '1',
+    error: req.query.error || null,
+    mensaje: req.query.ok || null,
+    activo: 'porpagar',
+  });
+});
+
+router.post('/pagos-proveedor/:id(\\d+)/anular', async (req, res) => {
+  const ir = (clave, texto) => res.redirect(`/jefa/pagos-proveedor/${req.params.id}?${clave}=` + encodeURIComponent(texto));
+  try {
+    await porPagar.anularPago(pool, { pagoId: Number(req.params.id), usuarioId: req.session.usuario.id });
+    ir('ok', 'Pago anulado: la deuda volvió a las facturas que cubría.');
+  } catch (err) {
+    ir('error', err.message);
   }
 });
 

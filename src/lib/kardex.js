@@ -471,6 +471,8 @@ async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas
   if (esCompra && !(compra && compra.proveedorId)) throw new Error('Una compra necesita el proveedor.');
   if (esCompra && !String(compra.factura || '').trim()) throw new Error('Escribe el número de la factura del proveedor.');
   const conCostos = esCompra && costos.size === juntas.size;
+  // Cómo se paga la dice la administración; si recibe otra persona queda por definir.
+  const cond = (compra && compra.condiciones) || { forma: 'pendiente', vence: null, total: null };
 
   const client = await pool.connect();
   try {
@@ -505,6 +507,23 @@ async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas
       }
     }
 
+    // La misma factura del mismo proveedor dos veces casi siempre es un error: se avisa.
+    if (esCompra && !confirmado) {
+      const { rows: ya } = await client.query(
+        `SELECT d.numero, a.nombre AS almacen FROM inventario_docs d JOIN almacenes a ON a.id = d.almacen_id
+          WHERE d.proveedor_id = $1 AND lower(btrim(d.factura_proveedor)) = lower(btrim($2))
+            AND d.motivo = $3 AND d.anulado = false ORDER BY d.id LIMIT 1`,
+        [compra.proveedorId, String(compra.factura).trim().slice(0, 60), MOTIVO_COMPRA]
+      );
+      if (ya.length) {
+        const e = new Error(
+          `La factura ${String(compra.factura).trim()} de ese proveedor ya está registrada: entrada N° ${ya[0].numero} de ${ya[0].almacen}.`
+        );
+        e.aviso = true;
+        throw e;
+      }
+    }
+
     const { rows: doc } = await client.query(
       `INSERT INTO inventario_docs (almacen_id, tipo, numero, motivo, nota, registrado_por,
                                     factura_numero, factura_fecha, factura_doc_id)
@@ -526,7 +545,8 @@ async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas
     if (esCompra) {
       await client.query(
         `UPDATE inventario_docs SET proveedor_id = $2, factura_proveedor = $3, fecha_factura = $4,
-                costo_total = $5, costos_completos = $6, costos_por = $7, costos_en = CASE WHEN $6 THEN now() END
+                costo_total = $5, costos_completos = $6, costos_por = $7, costos_en = CASE WHEN $6 THEN now() END,
+                forma_compra = $8, vence = $9, total_factura = $10
           WHERE id = $1`,
         [
           docId,
@@ -536,6 +556,9 @@ async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas
           conCostos ? [...juntas].reduce((t, [id, cant]) => t + cant * costos.get(id), 0) : null,
           conCostos,
           conCostos ? usuarioId : null,
+          cond.forma,
+          cond.vence,
+          cond.total,
         ]
       );
     }
@@ -551,7 +574,14 @@ async function registrarMovimiento(pool, { almacenId, tipo, motivo, nota, lineas
         signo * cant,
         id,
       ]);
-      if (conCostos) await aplicarCostoPromedio(client, id, cant, costo);
+      if (conCostos) {
+        const r = await aplicarCostoPromedio(client, id, cant, costo);
+        if (r) {
+          await client.query('UPDATE inventario_doc_lineas SET costo_antes = $3, costo_despues = $4 WHERE doc_id = $1 AND producto_id = $2', [
+            docId, id, r.antes, r.despues,
+          ]);
+        }
+      }
       await client.query(
         `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, nota, registrado_por, inventario_doc_id, costo_unit)
          VALUES ($1,$2,$3,$4,$5,$6,$7)`,
@@ -667,6 +697,40 @@ async function registrarConteo(pool, { almacenId, nota, lineas, usuarioId }) {
   }
 }
 
+// Al anular una compra, el costo promedio vuelve a ser el de antes de ella. Solo se puede con
+// certeza si nadie lo cambió después (otra compra, un costo puesto a mano); si no, se deja
+// como está y se devuelve el nombre del producto para que la administración lo revise.
+async function devolverCostos(client, doc, lineas) {
+  const revisar = [];
+  if (doc.motivo !== MOTIVO_COMPRA || !doc.costos_completos) return revisar;
+  for (const l of lineas) {
+    const { rows } = await client.query(
+      `SELECT p.precio_costo::float8 AS costo,
+              EXISTS (SELECT 1 FROM inventario_doc_lineas x JOIN inventario_docs d ON d.id = x.doc_id
+                       WHERE x.producto_id = p.id AND d.motivo = $2 AND d.costos_completos AND d.anulado = false
+                         AND (d.costos_en, d.id) > (SELECT y.costos_en, y.id FROM inventario_docs y WHERE y.id = $3)) AS otra_despues
+         FROM productos p WHERE p.id = $1 FOR UPDATE OF p`,
+      [l.producto_id, MOTIVO_COMPRA, doc.id]
+    );
+    if (!rows.length) continue;
+    // Compras de antes de esta versión: no se sabe qué costo había.
+    if (l.costo_antes === null || l.costo_despues === null) {
+      revisar.push(l.descripcion);
+      continue;
+    }
+    const antes = Number(l.costo_antes);
+    const despues = Number(l.costo_despues);
+    if (antes === despues) continue;
+    // Sin costo anterior, el de la compra sigue siendo mejor dato que cero.
+    if (rows[0].otra_despues || rows[0].costo !== despues || !(antes > 0)) {
+      revisar.push(l.descripcion);
+      continue;
+    }
+    await client.query('UPDATE productos SET precio_costo = $1 WHERE id = $2', [antes, l.producto_id]);
+  }
+  return revisar;
+}
+
 // Anular un documento: se devuelve exactamente lo que movió, con su propio movimiento.
 async function anularDocumento(pool, { docId, almacenIds, usuarioId }) {
   const client = await pool.connect();
@@ -679,6 +743,14 @@ async function anularDocumento(pool, { docId, almacenIds, usuarioId }) {
     if (rows.length === 0) throw new Error('Documento no encontrado.');
     const doc = rows[0];
     if (doc.anulado) throw new Error('Ese documento ya estaba anulado.');
+    const { rows: conPagos } = await client.query(
+      `SELECT 1 FROM pagos_proveedor_facturas x JOIN pagos_proveedor p ON p.id = x.pago_id
+        WHERE x.doc_id = $1 AND p.anulado = false LIMIT 1`,
+      [docId]
+    );
+    if (conPagos.length) {
+      throw new Error('Esta compra tiene pagos al proveedor. La administración debe anular esos pagos primero.');
+    }
 
     const { rows: lineas } = await client.query(
       'SELECT * FROM inventario_doc_lineas WHERE doc_id = $1 AND producto_id IS NOT NULL AND cantidad <> 0',
@@ -695,12 +767,30 @@ async function anularDocumento(pool, { docId, almacenIds, usuarioId }) {
         [l.producto_id, -Number(l.cantidad), `Anulación de ${NOMBRE_DOC[doc.tipo]} N° ${doc.numero}`, usuarioId, docId]
       );
     }
+    const costosPorRevisar = await devolverCostos(client, doc, lineas);
     await client.query('UPDATE inventario_docs SET anulado = true, anulado_por = $1, anulado_en = now() WHERE id = $2', [
       usuarioId,
       docId,
     ]);
+    if (doc.motivo === MOTIVO_COMPRA) {
+      await client.query(
+        `INSERT INTO bitacora (usuario_id, tipo, tabla, registro_id, almacen_id, etiqueta, cambios)
+         VALUES ($1, 'compra_anulada', 'inventario_docs', $2, $3, $4, $5)`,
+        [
+          usuarioId,
+          docId,
+          doc.almacen_id,
+          `Entrada N° ${doc.numero}`,
+          JSON.stringify({
+            texto:
+              `Factura ${doc.factura_proveedor || '—'} anulada` +
+              (costosPorRevisar.length ? `. Costo por revisar: ${costosPorRevisar.join(', ')}` : ''),
+          }),
+        ]
+      );
+    }
     await client.query('COMMIT');
-    return doc;
+    return { ...doc, costosPorRevisar };
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;

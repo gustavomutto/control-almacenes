@@ -11,6 +11,7 @@
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
       <h2 style="margin:0">Compras a proveedores</h2>
       <a class="btn prim mini" style="margin-left:auto" href="/inventario/entrada">+ Registrar compra</a>
+      <a class="btn linea mini" href="/jefa/por-pagar">Por pagar</a>
       <a class="btn linea mini" href="/jefa/proveedores">Proveedores</a>
     </div>
     <form method="get" action="/jefa/compras" class="filtro-fechas">
@@ -54,7 +55,7 @@
     <h3>Detalle</h3>
     <div class="tabla-scroll-x">
     <table data-paginar class="tabla">
-      <thead><tr><th>Recibida</th><th>Almacén</th><th>Entrada</th><th>Proveedor</th><th>Factura</th><th class="n">Unidades</th><th class="n">Total</th><th>Costos</th><th></th></tr></thead>
+      <thead><tr><th>Recibida</th><th>Almacén</th><th>Entrada</th><th>Proveedor</th><th>Factura</th><th class="n">Unidades</th><th class="n">Total</th><th>Costos</th><th>Pago</th><th></th></tr></thead>
       <tbody>
         <% lista.forEach(c => { %>
           <tr class="<%= c.anulado ? 'anulada' : '' %>">
@@ -66,10 +67,11 @@
             <td class="n"><%= fmtCant(c.unidades) %></td>
             <td class="n"><%= c.costos_completos ? fmt(c.costo_total) : '—' %></td>
             <td><span class="estado-sol <%= c.anulado ? 'rechazada' : c.costos_completos ? 'usada' : 'pendiente' %>"><%= c.anulado ? 'Anulada' : c.costos_completos ? 'Completos' : 'Pendientes' %></span></td>
+            <td><%= c.anulado ? '—' : c.forma_compra === 'credito' ? 'A crédito' : c.forma_compra === 'contado' ? 'De contado' : c.forma_compra === 'pendiente' ? 'Por definir' : '—' %></td>
             <td><a class="btn <%= !c.costos_completos && !c.anulado ? 'prim' : 'linea' %> mini" href="/jefa/compras/<%= c.id %>"><%= !c.costos_completos && !c.anulado ? 'Poner costos' : 'Ver' %></a></td>
           </tr>
         <% }) %>
-        <% if (lista.length === 0) { %><tr><td colspan="9" class="vacio">No hay compras con ese filtro.</td></tr><% } %>
+        <% if (lista.length === 0) { %><tr><td colspan="10" class="vacio">No hay compras con ese filtro.</td></tr><% } %>
       </tbody>
     </table>
     </div>
