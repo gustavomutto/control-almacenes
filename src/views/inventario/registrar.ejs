@@ -48,6 +48,17 @@
         <label class="campo">Factura del proveedor N° <input class="in" id="facturaProveedor" type="text" maxlength="60" placeholder="Ej: FE-4521"></label>
         <label class="campo">Fecha de esa factura <input class="in" id="fechaFactura" type="date" max="<%= hoy %>"></label>
         <label class="campo" id="proveedorNuevoCampo" hidden>Nombre del proveedor nuevo <input class="in" id="proveedorNuevo" type="text" maxlength="120"></label>
+        <% if (puedeCosto) { %>
+        <label class="campo">Cómo se paga
+          <select id="formaCompra">
+            <option value="pendiente">Lo digo después</option>
+            <option value="contado">De contado</option>
+            <option value="credito">A crédito</option>
+          </select>
+        </label>
+        <label class="campo" id="venceCampo" hidden>Vence <input class="in" id="venceCompra" type="date"></label>
+        <label class="campo" id="totalFacturaCampo" hidden>Total de la factura (con IVA) <input class="in n" id="totalFactura" type="number" min="0.01" step="0.01"></label>
+        <% } %>
       </div>
       <p class="ayuda" style="margin:8px 0 0">
         <% if (puedeCosto) { %>Escribe el costo unitario de cada producto (sin IVA si así llevas los costos). Con eso se recalcula el costo promedio. Si no los tienes ahora, déjalos en blanco y los completas después en «Compras».

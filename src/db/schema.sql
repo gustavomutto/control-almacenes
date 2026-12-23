@@ -848,3 +848,49 @@ ALTER TABLE movimientos_inventario DROP CONSTRAINT IF EXISTS movimientos_inventa
 ALTER TABLE movimientos_inventario ADD CONSTRAINT movimientos_inventario_tipo_check
   CHECK (tipo IN ('entrada','venta','ajuste','anulacion','traslado','salida','devolucion'));
 ALTER TABLE movimientos_inventario ADD COLUMN IF NOT EXISTS devolucion_id INTEGER REFERENCES devoluciones(id) ON DELETE SET NULL;
+
+-- ===================== CUENTAS POR PAGAR =====================
+-- Cómo se paga cada compra. NULL = compra de antes de esta versión: no se cuenta como deuda
+-- hasta que la administración la marque a crédito. «pendiente» = la recibió alguien que no ve
+-- dinero y la administración todavía no dice si fue de contado o a crédito.
+-- La deuda es `total_factura` (lo que hay que pagarle al proveedor, con su IVA), no
+-- `costo_total`, que puede estar sin IVA porque sale de los costos de los productos.
+ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS forma_compra TEXT;
+ALTER TABLE inventario_docs DROP CONSTRAINT IF EXISTS inventario_docs_forma_compra_check;
+ALTER TABLE inventario_docs ADD CONSTRAINT inventario_docs_forma_compra_check
+  CHECK (forma_compra IN ('pendiente','contado','credito'));
+ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS vence DATE;
+ALTER TABLE inventario_docs ADD COLUMN IF NOT EXISTS total_factura NUMERIC(14,2);
+CREATE INDEX IF NOT EXISTS idx_inv_docs_credito ON inventario_docs (proveedor_id, vence)
+  WHERE forma_compra = 'credito' AND anulado = false;
+
+-- Pagos a proveedores. Los registra la administración y no tocan la caja de los almacenes.
+-- Un pago puede cubrir varias facturas: `pagos_proveedor_facturas` dice cuánto fue a cada una.
+CREATE TABLE IF NOT EXISTS pagos_proveedor (
+  id SERIAL PRIMARY KEY,
+  numero INTEGER NOT NULL UNIQUE,
+  proveedor_id INTEGER NOT NULL REFERENCES proveedores(id),
+  fecha DATE NOT NULL,
+  valor NUMERIC(14,2) NOT NULL CHECK (valor > 0),
+  metodo TEXT NOT NULL,
+  referencia TEXT,
+  nota TEXT,
+  registrado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+  anulado BOOLEAN NOT NULL DEFAULT false,
+  anulado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  anulado_en TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS pagos_proveedor_facturas (
+  id SERIAL PRIMARY KEY,
+  pago_id INTEGER NOT NULL REFERENCES pagos_proveedor(id) ON DELETE CASCADE,
+  doc_id INTEGER NOT NULL REFERENCES inventario_docs(id) ON DELETE CASCADE,
+  valor NUMERIC(14,2) NOT NULL CHECK (valor > 0),
+  UNIQUE (pago_id, doc_id)
+);
+CREATE INDEX IF NOT EXISTS idx_pagos_proveedor ON pagos_proveedor (proveedor_id, fecha);
+CREATE INDEX IF NOT EXISTS idx_pagos_prov_doc ON pagos_proveedor_facturas (doc_id);
+
+-- El costo del producto antes y después de cada compra, para devolverlo si la compra se anula.
+ALTER TABLE inventario_doc_lineas ADD COLUMN IF NOT EXISTS costo_antes NUMERIC(14,2);
+ALTER TABLE inventario_doc_lineas ADD COLUMN IF NOT EXISTS costo_despues NUMERIC(14,2);

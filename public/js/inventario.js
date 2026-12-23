@@ -147,6 +147,15 @@
       $('#invMotivo').addEventListener('change', mostrarCompra);
       const sel = $('#proveedorSel');
       if (sel) sel.addEventListener('change', () => ($('#proveedorNuevoCampo').hidden = sel.value !== 'nuevo'));
+      const forma = $('#formaCompra');
+      if (forma) {
+        const verForma = () => {
+          $('#venceCampo').hidden = forma.value !== 'credito';
+          $('#totalFacturaCampo').hidden = forma.value === 'pendiente';
+        };
+        forma.addEventListener('change', verForma);
+        verForma();
+      }
     }
 
     function pintar() {
@@ -252,6 +261,9 @@
         const sel = $('#proveedorSel');
         if (!sel.value || (sel.value === 'nuevo' && !$('#proveedorNuevo').value.trim())) return avisar('Escoge el proveedor (o escribe uno nuevo).');
         if (!$('#facturaProveedor').value.trim()) return avisar('Escribe el número de la factura del proveedor.');
+        if ($('#formaCompra') && $('#formaCompra').value === 'credito' && !$('#venceCompra').value) {
+          return avisar('Escribe cuándo vence la factura a crédito.');
+        }
       }
       if (!lineas.length) return avisar('Agrega al menos un producto.');
       if (lineas.some((l) => !(Number(l.cantidad) > 0))) return avisar('Hay cantidades en cero.');
@@ -281,6 +293,12 @@
           datos.proveedor_nuevo = sel && sel.value === 'nuevo' ? $('#proveedorNuevo').value : '';
           datos.factura_proveedor = $('#facturaProveedor').value;
           datos.fecha_factura = $('#fechaFactura').value;
+          datos.confirmado = confirmado === true;
+          if ($('#formaCompra')) {
+            datos.forma_compra = $('#formaCompra').value;
+            datos.vence = $('#venceCompra').value;
+            datos.total_factura = datos.forma_compra === 'pendiente' ? '' : $('#totalFactura').value;
+          }
           if (I.conCosto) datos.lineas = lineas.map((l) => ({ producto_id: l.id, cantidad: Number(l.cantidad), costo_unit: l.costo }));
         }
         const r = await enviar(datos);
@@ -292,6 +310,8 @@
           $('#invAvisoTexto').textContent = err.message;
           $('#invAviso').hidden = false;
           $('#invConfirmar').focus();
+        } else if (err.aviso) {
+          if (confirm(err.message + '\n\n¿Registrarla de todas formas?')) guardar(true);
         } else avisar(err.message);
       }
     }

@@ -16,7 +16,7 @@ const GRUPOS = {
   usuarios: ['usuario', 'usuario_nuevo', 'ingreso_bloqueado'],
   gastos: ['gasto', 'gasto_nuevo'],
   facturas: ['factura_anulada', 'factura_corregida', 'anulacion_solicitada', 'anulacion_rechazada'],
-  inventario: ['compra', 'compra_anulada', 'traslado_recibido', 'devolucion', 'cierre_mes'],
+  inventario: ['compra', 'compra_anulada', 'compra_pago', 'pago_proveedor', 'pago_proveedor_anulado', 'traslado_recibido', 'devolucion', 'cierre_mes'],
   almacenes: ['almacen', 'permiso'],
 };
 const GRUPO_TEXTO = {
@@ -73,6 +73,9 @@ const QUE = {
   ingreso_bloqueado: 'Entrada bloqueada',
   compra: 'Compra registrada',
   compra_anulada: 'Compra anulada',
+  compra_pago: 'Forma de pago de compra',
+  pago_proveedor: 'Pago a proveedor',
+  pago_proveedor_anulado: 'Pago a proveedor anulado',
   traslado_recibido: 'Traslado recibido',
   devolucion: 'Devolución de venta',
   cierre_mes: 'Cierre de mes',
@@ -89,7 +92,7 @@ function describir(fila) {
       .map(([k, [, d]]) => `${CAMPO[k] || k}: ${valorTexto(k, d)}`)
       .join(' · ');
   } else if (['factura_anulada', 'anulacion_solicitada', 'anulacion_rechazada', 'factura_corregida', 'compra',
-    'compra_anulada', 'traslado_recibido', 'devolucion', 'cierre_mes', 'ingreso_bloqueado', 'permiso'].includes(fila.tipo)) {
+    'compra_anulada', 'compra_pago', 'pago_proveedor', 'pago_proveedor_anulado', 'traslado_recibido', 'devolucion', 'cierre_mes', 'ingreso_bloqueado', 'permiso'].includes(fila.tipo)) {
     detalle = c.texto || '';
   } else {
     detalle = Object.entries(c)

@@ -24,7 +24,7 @@
             <tr>
               <td><%= l.descripcion %> <small class="ayuda" style="margin:0"><%= l.unidad %></small></td>
               <td class="n"><%= fmtCant(l.cantidad) %></td>
-              <td class="n"><%= l.costo_actual !== null && l.costo_actual !== undefined ? fmt(l.costo_actual) : '—' %></td>
+              <td class="n"><% const antes = editable ? l.costo_actual : l.costo_antes; %><%= antes !== null && antes !== undefined ? fmt(antes) : '—' %></td>
               <td class="n">
                 <% if (editable) { %>
                   <input class="in n costo-linea" name="costo_<%= l.id %>" type="number" min="0" step="1" required style="width:120px" data-cant="<%= l.cantidad %>">
@@ -40,7 +40,63 @@
       <% if (editable) { %><div style="margin-top:14px"><button class="btn prim" type="submit">Guardar costos</button></div><% } %>
     </form>
   </div>
+
+  <% if (!compra.anulado && compra.proveedor_id) { %>
+  <div class="panel" id="pago">
+    <h2>Cómo se paga</h2>
+    <% if (factura && factura.forma_compra === 'credito') { %>
+      <div class="ficha" style="max-width:640px">
+        <div><span>Estado</span><b><%= factura.estadoTexto %></b></div>
+        <div><span>Pagado</span><b><%= fmt(factura.pagado) %></b></div>
+        <div><span>Saldo</span><b><%= factura.total === null ? 'Falta el total de la factura' : fmt(factura.saldo) %></b></div>
+      </div>
+      <% if (factura.saldo > 0) { %><p><a class="btn prim" href="/jefa/por-pagar/proveedor/<%= compra.proveedor_id %>?factura=<%= compra.id %>#pagar">Registrar pago</a></p><% } %>
+    <% } else if (!compra.forma_compra) { %>
+      <p class="ayuda">Esta compra es de antes de «Por pagar» y no cuenta como deuda. Si todavía se debe, márcala a crédito.</p>
+    <% } else if (compra.forma_compra === 'pendiente') { %>
+      <p class="ayuda"><b>Falta decir si fue de contado o a crédito.</b></p>
+    <% } %>
+    <form method="post" action="/jefa/compras/<%= compra.id %>/condiciones" class="rejilla tres">
+      <label class="campo">Forma
+        <select name="forma_compra" id="formaCompra" required>
+          <option value="">Escoger…</option>
+          <option value="contado" <%= compra.forma_compra === 'contado' ? 'selected' : '' %>>De contado</option>
+          <option value="credito" <%= compra.forma_compra === 'credito' ? 'selected' : '' %>>A crédito</option>
+        </select>
+      </label>
+      <label class="campo" id="campoVence">Vence <input type="date" name="vence" id="vence" value="<%= fechaISO(compra.vence) %>"></label>
+      <label class="campo">Total de la factura (con IVA)
+        <input class="in n" type="number" min="0.01" step="0.01" name="total_factura" value="<%= compra.total_factura !== null ? Number(compra.total_factura) : '' %>"
+               <% if (compra.costos_completos) { %>placeholder="Los costos suman <%= fmt(compra.costo_total) %>"<% } %>></label>
+      <div><button class="btn prim" type="submit">Guardar</button></div>
+    </form>
+    <% if (pagosCompra.length) { %>
+      <h3 style="margin-top:18px">Pagos a esta factura</h3>
+      <table class="tabla">
+        <thead><tr><th>Pago</th><th>Fecha</th><th>Cómo</th><th class="n">A esta factura</th></tr></thead>
+        <tbody>
+          <% pagosCompra.forEach(p => { %>
+            <tr class="<%= p.anulado ? 'anulada' : '' %>"><td><a href="/jefa/pagos-proveedor/<%= p.id %>">N° <%= p.numero %></a><%= p.anulado ? ' (anulado)' : '' %></td><td><%= fechaCorta(p.fecha) %></td><td><%= p.metodo %></td><td class="n"><%= fmt(p.a_esta) %></td></tr>
+          <% }) %>
+        </tbody>
+      </table>
+    <% } %>
+  </div>
+  <% } %>
 </main>
+<script>
+  (function () {
+    const f = document.getElementById('formaCompra');
+    if (!f) return;
+    const ver = () => {
+      const credito = f.value === 'credito';
+      document.getElementById('campoVence').hidden = !credito;
+      document.getElementById('vence').required = credito;
+    };
+    f.addEventListener('change', ver);
+    ver();
+  })();
+</script>
 <script>
   (function () {
     const nf = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });

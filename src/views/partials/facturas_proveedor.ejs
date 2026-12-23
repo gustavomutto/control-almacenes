@@ -1,0 +1,24 @@
+<div class="tabla-scroll-x">
+<table data-paginar class="tabla">
+  <thead><tr><% if (conProveedor) { %><th>Proveedor</th><% } %><th>Factura</th><th>Almacén</th><th>Vence</th><th class="n">Total</th><th class="n">Pagado</th><th class="n">Saldo</th><th>Estado</th><th></th></tr></thead>
+  <tbody>
+    <% lista.forEach(f => { %>
+      <tr>
+        <% if (conProveedor) { %><td><a href="/jefa/por-pagar/proveedor/<%= f.proveedor_id %>"><%= f.proveedor %></a></td><% } %>
+        <td><a href="/jefa/compras/<%= f.id %>"><%= f.factura_proveedor || 'Entrada N° ' + f.numero %></a><% if (f.fecha_factura) { %><br><small class="ayuda" style="margin:0"><%= fechaCorta(f.fecha_factura) %></small><% } %></td>
+        <td><%= f.almacen %></td>
+        <td style="white-space:nowrap"><%= f.vence ? fechaCorta(f.vence) : '—' %></td>
+        <td class="n"><%= f.total === null ? '—' : fmt(f.total) %></td>
+        <td class="n"><%= f.pagado ? fmt(f.pagado) : '—' %></td>
+        <td class="n"><b><%= ['por_definir', 'sin_valor'].includes(f.estado) ? '—' : fmt(f.saldo) %></b></td>
+        <td><span class="estado-sol <%= f.estado === 'vencida' ? 'rechazada' : f.estado === 'pagada' ? 'usada' : f.estado === 'al_dia' ? 'aprobada' : 'pendiente' %>"><%= f.estadoTexto %></span></td>
+        <td>
+          <% if (f.saldo > 0) { %><a class="btn prim mini" href="/jefa/por-pagar/proveedor/<%= f.proveedor_id %>?factura=<%= f.id %>#pagar">Pagar</a>
+          <% } else if (f.estado !== 'pagada') { %><a class="btn linea mini" href="/jefa/compras/<%= f.id %>#pago">Completar</a><% } %>
+        </td>
+      </tr>
+    <% }) %>
+    <% if (lista.length === 0) { %><tr><td colspan="<%= conProveedor ? 9 : 8 %>" class="vacio">No hay facturas en esta lista.</td></tr><% } %>
+  </tbody>
+</table>
+</div>

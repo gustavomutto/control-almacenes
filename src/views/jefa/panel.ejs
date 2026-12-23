@@ -30,6 +30,15 @@
       <% if (alertas.sinCosto) { %>
         <div class="alerta-minimo"><%= alertas.sinCosto %> compra(s) recibidas sin costo. <a href="/jefa/compras?estado=pendientes">Poner costos</a></div>
       <% } %>
+      <% if (alertas.deudas.vencidas) { %>
+        <div class="alerta-minimo"><%= alertas.deudas.vencidas %> factura(s) de proveedores vencidas: <%= fmt(alertas.deudas.vencido) %>. <a href="/jefa/por-pagar?estado=vencida">Ver</a></div>
+      <% } %>
+      <% if (alertas.deudas.vencenSemana || alertas.deudas.porDefinir) { %>
+        <p class="ayuda" style="margin:0 0 12px">Proveedores:
+          <% if (alertas.deudas.vencenSemana) { %><%= alertas.deudas.vencenSemana %> factura(s) vencen esta semana (<%= fmt(alertas.deudas.semana) %>).<% } %>
+          <% if (alertas.deudas.porDefinir) { %><%= alertas.deudas.porDefinir %> compra(s) sin decir si son a crédito.<% } %>
+          <a href="/jefa/por-pagar">Ver</a></p>
+      <% } %>
       <% if (alertas.enCamino) { %>
         <p class="ayuda" style="margin:0 0 12px"><%= alertas.enCamino %> traslado(s) en camino, sin confirmar por quien recibe. <a href="/jefa/traslados">Ver</a></p>
       <% } %>

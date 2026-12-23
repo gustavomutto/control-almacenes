@@ -1,0 +1,44 @@
+<%- include('../partials/head', { titulo: 'Por pagar' }) %>
+<%- include('../partials/barra', { usuario, activo }) %>
+<main>
+  <% if (mensaje) { %><div class="mensaje ok"><%= mensaje %></div><% } %>
+  <% if (error) { %><div class="mensaje error"><%= error %></div><% } %>
+  <div class="panel">
+    <h2 style="margin-bottom:2px">Por pagar a proveedores</h2>
+    <p class="ayuda">Compras a crédito. Los pagos se registran aquí y no salen de la caja de los almacenes.</p>
+    <div class="tarjetas">
+      <div class="tarjeta"><span>Se debe en total</span><strong><%= fmt(resumen.total) %></strong></div>
+      <div class="tarjeta gastos"><span>Vencido (<%= resumen.vencidas %>)</span><strong><%= fmt(resumen.vencido) %></strong></div>
+      <div class="tarjeta"><span>Vence esta semana (<%= resumen.vencenSemana %>)</span><strong><%= fmt(resumen.semana) %></strong></div>
+      <div class="tarjeta"><span>Sin valor o por definir</span><strong><%= resumen.sinValor + resumen.porDefinir %></strong></div>
+    </div>
+
+    <h3>Por proveedor</h3>
+    <div class="tabla-scroll-x">
+    <table class="tabla" style="margin-bottom:20px">
+      <thead><tr><th>Proveedor</th><th class="n">Facturas</th><th class="n">Vencido</th><th class="n">Se debe</th><th></th></tr></thead>
+      <tbody>
+        <% proveedores.forEach(p => { %>
+          <tr>
+            <td><a href="/jefa/por-pagar/proveedor/<%= p.id %>"><b><%= p.nombre %></b></a></td>
+            <td class="n"><%= p.cuantas %></td>
+            <td class="n <%= p.vencido ? 'falta' : '' %>"><%= p.vencido ? fmt(p.vencido) : '—' %></td>
+            <td class="n"><b><%= fmt(p.total) %></b><% if (p.sinValor + p.porDefinir) { %> <small class="ayuda" style="margin:0">+ <%= p.sinValor + p.porDefinir %> sin valor</small><% } %></td>
+            <td><a class="btn linea mini" href="/jefa/por-pagar/proveedor/<%= p.id %>">Ver y pagar</a></td>
+          </tr>
+        <% }) %>
+        <% if (proveedores.length === 0) { %><tr><td colspan="5" class="vacio">No se le debe a ningún proveedor.</td></tr><% } %>
+      </tbody>
+    </table>
+    </div>
+
+    <h3>Facturas</h3>
+    <nav class="sub-tabs">
+      <a href="/jefa/por-pagar" class="<%= estado === '' ? 'activo' : '' %>">Por pagar</a>
+      <% Object.entries(estados).forEach(([k, t]) => { %><a href="/jefa/por-pagar?estado=<%= k %>" class="<%= estado === k ? 'activo' : '' %>"><%= t %></a><% }) %>
+    </nav>
+    <%- include('../partials/facturas_proveedor', { lista, conProveedor: true }) %>
+  </div>
+</main>
+</body>
+</html>
