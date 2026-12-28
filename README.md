@@ -4,7 +4,7 @@ Sistema de **inventario y facturación** para varios almacenes organizados por r
 Hecho desde cero con **Next.js 16 + Tailwind CSS 4 + PostgreSQL** (Drizzle ORM), listo para
 desplegar en **Railway** desde GitHub.
 
-> La versión anterior (Express + EJS) sigue en la rama `main` y en el historial de git.
+> La versión anterior (Express + EJS) queda en el historial de git: commit `14aac4d`.
 
 ## Organización
 
@@ -146,9 +146,9 @@ Pruebas: `npm test`. Revisión de tipos: `npm run lint`.
 
 ### Despliegue actual
 
-El proyecto `control-almacenes-v2` en Railway tiene la aplicación (servicio `app`, que se
-despliega solo con cada push a la rama `claude/happy-ride-a0do9c`) y su PostgreSQL. Para
-publicar desde `main`, cambia la rama en *Settings → Source* del servicio.
+El proyecto `control-almacenes-produccion` en Railway tiene la aplicación, que se despliega sola con cada
+push a `main`, y su propio PostgreSQL. Las migraciones de esta versión **no** se pueden correr sobre
+la base de la versión anterior: los nombres de las tablas chocan.
 
 ## Sitio de demostración
 
