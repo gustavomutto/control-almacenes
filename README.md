@@ -6,6 +6,8 @@ desplegar en **Railway** desde GitHub.
 
 > La versión anterior (Express + EJS) queda en el historial de git: commit `14aac4d`.
 
+> En [`app-comerciante/`](app-comerciante/README.md) hay una aplicación Android independiente (Mis Cobros).
+
 ## Organización
 
 ```
