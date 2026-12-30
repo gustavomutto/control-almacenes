@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Mis finanzas</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icono-192.png"><link rel="apple-touch-icon" href="/icono-180.png"><meta name="theme-color" content="#1240e0"><meta name="apple-mobile-web-app-title" content="Finanzas"><meta name="robots" content="noindex">
+<style>
+@font-face{font-family:Inter;src:url(/inter.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:"Space Grotesk";src:url(/grotesk.woff2);font-weight:300 700;font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#eef2ff,#0a0d18);--panel:light-dark(#fff,#141a2c);--ink:light-dark(#0b1020,#eef1fb);--mut:light-dark(#525b75,#a3adc8);--line:light-dark(#d5dcf3,#2b3452);--strip:light-dark(#1240e0,#12298c);--ing:light-dark(#1240e0,#5b7cff);--gas:light-dark(#e0481f,#e2592f);--link:light-dark(#1240e0,#9db2ff);--err:light-dark(#a8230a,#ff9c80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h2{font-size:22px}
+.band{padding:24px max(4vw,16px)}.in{max-width:1180px;margin:auto}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer;font-weight:500}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.pri{background:light-dark(#1240e0,#3f63f5);border-color:transparent;color:#fff}
+.lnk{border:0;background:none;color:var(--link);padding:8px}
+header{background:var(--strip);color:#fff}
+header :focus-visible{outline-color:#fff}
+.top{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
+.top h1{font-size:20px}
+.mes{display:flex;align-items:center;gap:4px}
+.mes b{min-width:9.5em;text-align:center;font-weight:600}
+.mes button{background:none;border-color:#ffffff66;width:44px;padding:0;font-size:20px;color:#fff}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px 32px;align-items:end;margin:28px 0 22px}
+.hero .big{font-size:clamp(34px,6.4vw,52px);overflow-wrap:anywhere}
+.hero p{margin:8px 0 0;max-width:60ch}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+.acts button{background:#fff;color:#0b1020;border:0}.acts .alt{background:none;color:#fff;border:1px solid #fff}
+.bar{display:flex;gap:2px;height:34px;border-radius:4px;overflow:hidden;background:#ffffff24}
+.bar i{display:block}
+.s1{background:#fff}.s2{background:#a9bcff}.s3{background:repeating-linear-gradient(45deg,#fff 0 3px,#ffffff30 3px 8px)}.s4{background:#ffffff24}
+.key{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 0}
+.key div{font-size:14px}.key dt{display:flex;gap:7px;align-items:center}.key dt i{width:12px;height:12px;border-radius:2px;flex:none;box-shadow:0 0 0 1px #ffffff80}
+.key dd{margin:2px 0 0;font-size:18px;font-weight:600}
+nav{position:sticky;top:0;z-index:2;background:var(--panel);border-bottom:1px solid var(--line);padding:0 max(4vw,16px)}
+nav .in{display:flex;gap:4px}
+nav a{padding:13px 14px 10px;color:var(--mut);text-decoration:none;font-weight:500;border-bottom:3px solid transparent}
+nav a[aria-current]{color:var(--ink);border-color:var(--link)}
+.two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.p{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:18px}
+.two .p{margin:0}.two+.p{margin-top:18px}
+.hd{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;margin-bottom:12px}
+.hd p,.sub{margin:2px 0 0;color:var(--mut);font-size:15px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cat{margin:12px 0}.cat div{display:flex;justify-content:space-between;gap:12px}
+.tr{height:12px;margin-top:4px}.tr i{display:block;height:100%;min-width:2px;border-radius:0 4px 4px 0;background:var(--gas)}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+li b{font-weight:500;overflow-wrap:anywhere}li small{display:block;color:var(--mut);font-size:14px}
+li .late{color:var(--err);font-weight:500}
+li .ops{display:flex}
+.day{display:flex;justify-content:space-between;margin:18px 0 6px;font-weight:600;font-size:15px}
+.mm{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:4px 12px;padding:10px 0;border-top:1px solid var(--line);align-items:center}
+.mm .r{display:grid;grid-template-columns:minmax(0,1fr) 7.6em;gap:8px;align-items:center;font-size:14px}.mm .r .num{text-align:right}
+.mm .r i{display:block;height:12px;border-radius:0 4px 4px 0;background:var(--gas)}.mm .r .a{background:var(--ing)}
+.lg{display:flex;gap:16px;font-size:14px}.lg span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;background:var(--gas)}.lg .a::before{background:var(--ing)}
+.fil{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}
+label{display:block;font-size:15px;font-weight:500}
+input,select{display:block;width:100%;min-height:44px;margin-top:4px;padding:8px 12px;border:1px solid light-dark(#8b95b3,#5a668c);border-radius:6px;background:var(--panel);font-size:16px;font-weight:400}
+dialog{width:min(460px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:22px}
+dialog::backdrop{background:#050817a6}
+form{display:grid;gap:14px}form .g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#m-monto,#p-monto{font:600 26px "Space Grotesk",Inter,sans-serif}
+.end{display:flex;justify-content:flex-end;gap:10px;margin-top:4px}
+.er{color:var(--err);margin:0;font-size:15px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9;display:flex;gap:10px;align-items:center;background:var(--ink);color:var(--bg);padding:6px 10px 6px 18px;border-radius:8px;width:max-content;max-width:calc(100vw - 24px);min-height:48px}
+#toast button{background:none;border:0;color:inherit;text-decoration:underline}
+.start{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}.start button{text-align:left;padding:16px;font-weight:400}.start b{display:block;font-weight:600}.start span{color:var(--mut);font-size:15px}
+@media(max-width:760px){.mes{order:3;width:100%;justify-content:space-between}.two,.start{grid-template-columns:minmax(0,1fr)}.acts{flex-wrap:nowrap}.acts button{flex:1;padding-inline:6px;font-size:15px}.hero{margin:20px 0 18px}.mes b{min-width:0;padding:0 4px}li>button{grid-column:1/-1;justify-self:start}.hero{grid-template-columns:minmax(0,1fr)}.key{grid-template-columns:1fr 1fr}.p{padding:16px}
+nav .in{gap:0;justify-content:space-between}nav a{padding-inline:8px;font-size:15px}.fil{grid-template-columns:1fr 1fr}.fil label:first-child{grid-column:1/-1}
+li{grid-template-columns:minmax(0,1fr) auto}li .ops{grid-column:1/-1;margin-left:-8px}}
+.top h1{flex:1}#aj{color:#fff;padding:10px 0}
+#puerta{min-height:100dvh;background:var(--strip);display:grid;place-content:center;padding:24px 16px;grid-template-columns:minmax(0,420px)}
+#puerta .p{margin:0;padding:24px}#puerta h1{color:#fff;font-size:34px;margin-bottom:18px}
+#red{background:light-dark(#fff3c9,#3d3310);padding:8px max(4vw,16px);font-size:15px}
+.aj form,.aj .bt{margin-top:14px;max-width:440px}.bt{display:flex;flex-wrap:wrap;gap:10px}.cod{font:600 22px "Space Grotesk",monospace;user-select:all;overflow-wrap:anywhere}
+.two.aj{align-items:start}.aj>div{display:grid;gap:18px}.aj p{margin:6px 0 0}
+</style></head><body>
+<div id="puerta" hidden><h1>Mis finanzas</h1><div class="p">
+ <form id="f-ent" novalidate><h2>Entrar</h2><label>Usuario<input id="e-u" autocomplete="username" autocapitalize="none"></label><label>Contraseña<input id="e-c" type="password" autocomplete="current-password"></label><p class="er" role="alert" hidden></p><button class="pri">Entrar</button><button type="button" class="lnk" data-ir="f-ped">Olvidé mi contraseña</button></form>
+ <form id="f-ped" novalidate hidden><h2>Restablecer contraseña</h2><p class="sub">Te enviaremos un código al correo que verificaste en Ajustes.</p><label>Usuario<input id="r-u" autocomplete="username" autocapitalize="none"></label><p class="er" role="alert" hidden></p><button class="pri">Enviar código</button><button type="button" data-ir="f-res">Ya tengo un código</button><button type="button" class="lnk" data-ir="f-ent">Volver</button></form>
+ <form id="f-res" novalidate hidden><h2>Escribe el código</h2><p class="sub">Usa el código de 6 dígitos del correo, que vence en 10 minutos, o tu código de recuperación. Si el correo no llega, revisa la carpeta de spam.</p><label>Usuario<input id="s-u" autocomplete="username" autocapitalize="none"></label><label>Código<input id="s-k" autocomplete="one-time-code" autocapitalize="characters"></label><label>Contraseña nueva (mínimo 8 caracteres)<input id="s-n" type="password" autocomplete="new-password"></label><p class="er" role="alert" hidden></p><button class="pri">Cambiar contraseña</button><button type="button" class="lnk" data-ir="f-ped">Volver</button></form>
+ <form id="f-ini" novalidate hidden><h2>Crea tu contraseña</h2><p class="sub">La contraseña inicial solo sirve para entrar la primera vez. Elige una que solo tú conozcas.</p><label>Contraseña inicial<input id="i-a" type="password" autocomplete="current-password"></label><label>Contraseña nueva (mínimo 8 caracteres)<input id="i-n" type="password" autocomplete="new-password"></label><label>Repite la contraseña nueva<input id="i-r" type="password" autocomplete="new-password"></label><p class="er" role="alert" hidden></p><button class="pri">Guardar y entrar</button></form>
+</div></div>
+<div id="app" hidden><div id="red" role="status" hidden></div>
+<header class="band"><div class="in">
+ <div class="top"><h1>Mis finanzas</h1><div class="mes"><button id="ant" aria-label="Mes anterior">‹</button><b id="mesn"></b><button id="sig" aria-label="Mes siguiente">›</button></div><a id="aj" href="#ajustes">Ajustes</a></div>
+ <div class="hero" id="hero"><div><div class="big" id="saldo">Cargando tus datos…</div><p id="frase"></p></div>
+ <div class="acts"><button data-do="mov" data-c="gasto">+ Registrar gasto</button><button class="alt" data-do="mov" data-c="ingreso">+ Registrar ingreso</button></div></div>
+ <div id="reparto"></div>
+</div></header>
+<nav aria-label="Secciones"><div class="in"><a href="#resumen">Resumen</a><a href="#gastos">Gastos</a><a href="#fijos">Fijos</a><a href="#ingresos">Ingresos</a></div></nav>
+<main class="band"><div class="in">
+ <p class="p er" id="aviso" role="status" hidden></p>
+ <section id="v-resumen">
+  <div class="p" id="inicio" hidden><h2>Empieza por aquí</h2><div class="start">
+   <button data-do="prog" data-c="ingreso"><b>Tus ingresos</b><span>Salario u otras entradas, mensuales o quincenales</span></button>
+   <button data-do="prog" data-c="gasto"><b>Tus gastos fijos</b><span>Arriendo, servicios, cuotas, internet</span></button>
+   <button data-do="mov" data-c="gasto"><b>Tu primer gasto</b><span>Lo que gastaste hoy</span></button></div></div>
+  <div class="two"><div class="p"><h2>En qué se va tu dinero</h2><div id="cats"></div></div>
+  <div class="p"><h2>Pendiente este mes</h2><div id="pend"></div></div></div>
+  <div class="p" id="hist"><div class="hd"><h2>Últimos seis meses</h2><div class="lg"><span class="a">Ingresos</span><span>Gastos</span></div></div><div id="meses"></div></div>
+  </section>
+ <section id="v-gastos" hidden><div class="p"><div class="hd"><div><h2>Gastos del mes</h2><p id="gtot"></p></div><button class="pri" data-do="mov" data-c="gasto">Registrar gasto</button></div>
+  <div class="fil"><label>Buscar<input id="q" type="search" placeholder="Descripción o categoría"></label><label>Categoría<select id="fcat"></select></label><label>Tipo<select id="ftipo"><option value="">Todos</option><option value="d">Diarios</option><option value="f">Fijos</option></select></label></div>
+  <div id="glista"></div></div></section>
+ <section id="v-fijos" hidden><div class="p"><div class="hd"><div><h2>Gastos fijos</h2><p id="ftot"></p></div><button class="pri" data-do="prog" data-c="gasto">Agregar gasto fijo</button></div><div id="flista"></div></div></section>
+ <section id="v-ingresos" hidden><div class="p"><div class="hd"><div><h2>Fuentes de ingreso</h2><p id="itot"></p></div><button class="pri" data-do="prog" data-c="ingreso">Agregar fuente</button></div><div id="plista"></div></div>
+  <div class="p"><div class="hd"><div><h2>Ingresos recibidos</h2><p id="rtot"></p></div><button data-do="mov" data-c="ingreso">Registrar ingreso extra</button></div><div id="ilista"></div></div></section>
+ <section id="v-ajustes" hidden><div class="two aj"><div>
+  <div class="p" id="a-inst"><h2>Instalar en el teléfono</h2><p id="a-como" class="sub"></p><div class="bt"><button class="pri" id="b-inst" hidden>Instalar la app</button></div></div>
+  <div class="p"><h2>Copias en Google Drive</h2><p id="d-est" class="sub"></p><div class="bt"><button class="pri" id="d-con">Conectar Google Drive</button><button class="pri" id="d-cop">Copiar ahora</button><button id="d-lis">Restaurar una copia</button><button id="d-qui" class="lnk">Desconectar</button></div><ul id="d-ul"></ul></div>
+  <div class="p"><h2>Copia manual</h2><p class="sub">Guarda un archivo con todos tus registros. En el teléfono puedes elegir Drive como destino.</p><div class="bt"><button id="b-comp">Enviar copia a Drive u otra app</button><button id="b-baj">Descargar copia</button><button id="b-csv">Descargar para Excel (CSV)</button><button id="b-rest">Restaurar desde un archivo</button></div><input id="arch" type="file" accept=".json,.txt,application/json,text/plain" aria-label="Archivo de copia" hidden></div>
+ </div><div>
+  <div class="p"><h2>Contraseña</h2><p class="sub">Usuario: <b id="a-usu"></b></p><form id="f-cla" novalidate><label>Contraseña actual<input id="c-a" type="password" autocomplete="current-password"></label><label>Contraseña nueva (mínimo 8 caracteres)<input id="c-n" type="password" autocomplete="new-password"></label><label>Repite la contraseña nueva<input id="c-r" type="password" autocomplete="new-password"></label><p class="er" role="alert" hidden></p><div><button class="pri">Cambiar contraseña</button></div></form></div>
+  <div class="p"><h2>Correo para restablecer</h2><p id="a-cor" class="sub"></p><form id="f-cor" novalidate><label>Correo<input id="o-m" type="email" autocomplete="email"></label><label>Contraseña actual<input id="o-a" type="password" autocomplete="current-password"></label><p class="er" role="alert" hidden></p><div><button>Enviar código de verificación</button></div></form><form id="f-ver" novalidate hidden><label>Código que llegó al correo<input id="o-k" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><p class="er" role="alert" hidden></p><div><button class="pri">Verificar correo</button></div></form></div>
+  <div class="p"><h2>Código de recuperación</h2><p id="a-rec" class="sub"></p><form id="f-rec" novalidate><label>Contraseña actual<input id="k-a" type="password" autocomplete="current-password"></label><p class="er" role="alert" hidden></p><div><button>Crear código</button></div></form><div id="k-ver" hidden><p class="cod" id="k-cod"></p><p class="sub">Guárdalo fuera del teléfono. No se volverá a mostrar y sirve una sola vez.</p></div></div>
+  <div class="bt" style="margin:0"><button id="b-salir">Cerrar sesión</button></div>
+ </div></div></section>
+</div></main>
+
+<dialog id="dm" aria-labelledby="dm-t"><form id="fm" novalidate><h2 id="dm-t"></h2>
+ <label>Valor<input id="m-monto" inputmode="numeric" autocomplete="off" placeholder="0"></label>
+ <label><span id="m-nl"></span><input id="m-nombre" maxlength="80" autocomplete="off"></label>
+ <label id="m-cl">Categoría<select id="m-cat"></select></label><label id="m-nc" hidden>Nombre de la categoría<input id="m-ncat" maxlength="30" autocomplete="off"></label>
+ <label>Fecha<input id="m-fecha" type="date"></label>
+ <p class="er" id="m-er" role="alert" hidden></p><div class="end"><button type="button" data-x>Cancelar</button><button class="pri" id="m-ok">Guardar</button></div></form></dialog>
+<dialog id="dp" aria-labelledby="dp-t"><form id="fp" novalidate><h2 id="dp-t"></h2>
+ <label>Nombre<input id="p-nombre" maxlength="60" autocomplete="off"></label>
+ <label><span id="p-ml"></span><input id="p-monto" inputmode="numeric" autocomplete="off" placeholder="0"></label>
+ <label id="p-cl">Categoría<select id="p-cat"></select></label><label id="p-nc" hidden>Nombre de la categoría<input id="p-ncat" maxlength="30" autocomplete="off"></label>
+ <label>Cada cuánto<select id="p-frec"><option value="mensual">Mensual</option><option value="quincenal">Quincenal (dos veces al mes)</option></select></label>
+ <div class="g2"><label><span id="p-d1l"></span><input id="p-d1" type="number" min="1" max="31" inputmode="numeric"></label><label id="p-d2w">Segundo día<input id="p-d2" type="number" min="1" max="31" inputmode="numeric"></label></div>
+ <p class="er" id="p-er" role="alert" hidden></p><div class="end"><button type="button" data-x>Cancelar</button><button class="pri" id="p-ok">Guardar</button></div></form></dialog>
+</div>
+<div id="toast" role="status" hidden><span></span><button hidden>Deshacer</button></div>
+
+<script src="/app.js"></script></body></html>
